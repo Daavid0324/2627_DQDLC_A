@@ -291,8 +291,8 @@ def make_regularity_quadrant_scatter(
 ) -> go.Figure:
     """
     Scatter Media/J vs CV con líneas de referencia (medianas del grupo)
-    formando 4 cuadrantes interpretables, leyenda en 2 filas sin pisar el título
-    y etiquetas de cuadrantes/medianas posicionadas sin colisiones.
+    formando 4 cuadrantes interpretables, sin leyenda de mánagers, con el nombre
+    de cada mánager junto a su punto y etiquetas sin colisiones.
     """
     med_avg = float(view_deep["Media / J"].median()) if not view_deep.empty else 0.0
     med_cv = float(view_deep["CV"].median()) if not view_deep.empty else 0.0
@@ -300,7 +300,7 @@ def make_regularity_quadrant_scatter(
     x_raw_min = float(view_deep["Media / J"].min()) if not view_deep.empty else 0.0
     x_raw_max = float(view_deep["Media / J"].max()) if not view_deep.empty else 100.0
     x_span = max(2.0, x_raw_max - x_raw_min)
-    x_pad = max(1.2, x_span * 0.10)
+    x_pad = max(1.6, x_span * 0.14)
     x_lo = x_raw_min - x_pad
     x_hi = x_raw_max + x_pad
 
@@ -315,11 +315,16 @@ def make_regularity_quadrant_scatter(
         size="Top 3 J",
         color="Mánager",
         color_discrete_map=color_map,
+        text="Mánager",
         hover_name="Mánager",
         custom_data=["Mediana / J", "DE", "Top 3 J", "Victorias J"],
         title="Cuadrantes de Regularidad (CV) vs. Media por Jornada",
     )
     fig.update_traces(
+        mode="markers+text",
+        textposition="middle right",
+        textfont=dict(size=11, color="#111827"),
+        cliponaxis=False,
         marker=dict(line=dict(width=1.2, color="#111827"), opacity=0.9),
         hovertemplate=(
             "<b>%{hovertext}</b><br>"
@@ -408,15 +413,15 @@ def make_regularity_quadrant_scatter(
 
     apply_clean_layout(
         fig,
-        height=450,
+        height=440,
         title="Cuadrantes de Regularidad (CV) vs. Media por Jornada",
-        top_margin=65,
-        right_margin=30,
+        top_margin=60,
+        right_margin=45,
         bottom_margin=40,
-        legend_rows=2,
+        legend_rows=0,
     )
-    _style_top_legend(fig, legend_title="Mánager", rows=2)
     fig.update_layout(
+        showlegend=False,
         xaxis=dict(
             title="Media / J (mayor = mejor)",
             tickfont=dict(size=12),
