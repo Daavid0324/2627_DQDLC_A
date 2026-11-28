@@ -48,14 +48,9 @@ def cached_load_raw(source_key: str, file_bytes: bytes) -> dict:
 
 
 @st.cache_data(show_spinner=False)
-def cached_compute_metrics(
-    source_key: str,
-    file_bytes: bytes,
-    rounds_tuple: tuple[str, ...],
-    is_full_season: bool,
-):
+def cached_compute_metrics(source_key: str, file_bytes: bytes, rounds_tuple: tuple[str, ...]):
     raw_data = cached_load_raw(source_key, file_bytes)
-    return compute_league_metrics(raw_data, list(rounds_tuple), is_full_season=is_full_season)
+    return compute_league_metrics(raw_data, list(rounds_tuple))
 
 
 st.title("⚽ Donqui League — Centro Analítico")
@@ -102,7 +97,8 @@ if not all_rounds or df_pts_j.empty:
     st.info("El archivo se cargó, pero no hay datos de jornadas registrados todavía.")
     st.stop()
 
-df_season = cached_compute_metrics(source_key, file_bytes, tuple(all_rounds), True)
+# Clasificación completa de la temporada (para orden base, paleta y proyecciones)
+df_season = cached_compute_metrics(source_key, file_bytes, tuple(all_rounds))
 current_round = len(all_rounds)
 rem_rounds = max(0, TOTAL_ROUNDS - current_round)
 all_managers = df_season["Mánager"].tolist()
@@ -111,6 +107,7 @@ color_map = build_manager_color_map(all_managers)
 # --- FILTROS EN SIDEBAR ---
 st.sidebar.header("🎛️ Filtros de análisis")
 
+# Reiniciar filtro si cambió el archivo cargado a otro con distinta lista de mánagers
 if (
     st.session_state.get("mgr_filter_source") != source_key
     or "mgr_filter" not in st.session_state
@@ -180,10 +177,11 @@ round_range_label = (
 )
 st.sidebar.caption(f"Jornadas activas: **{', '.join(active_rounds)}**")
 
+# Métricas recalculadas dinámicamente sobre el tramo de jornadas seleccionado
 df_active = (
     df_season
     if is_full_season
-    else cached_compute_metrics(source_key, file_bytes, tuple(active_rounds), False)
+    else cached_compute_metrics(source_key, file_bytes, tuple(active_rounds))
 )
 
 # --- RESUMEN SUPERIOR (KPIs DINÁMICOS AL TRAMO) ---
@@ -206,7 +204,7 @@ tab_vis, tab_evo, tab_reg, tab_proj, tab_mgr, tab_res = st.tabs(
         "🏆 Visión General",
         "📈 Evolución por Jornada",
         "📊 Regularidad y Capitán",
-        f"🎯 Proyección J{TOTAL_ROUNDS}",
+        "🎯 Proyección J17",
         "🕵️ Ficha por Mánager",
         "📝 Resúmenes por Jornada",
     ]
@@ -217,6 +215,7 @@ with tab_vis:
     if not is_full_season:
         st.info(f"Mostrando clasificación y estadísticas acumuladas del tramo filtrado: **{round_range_label}**.")
 
+    # Jerarquía lógica: Identidad -> Rendimiento global -> Aporte estadístico -> Extremos
     overview_cols = [
         "Pos",
         "Mánager",
@@ -259,7 +258,7 @@ with tab_vis:
         fig_mm = make_dumbbell_range_chart(view_vis, round_range_label)
         st.plotly_chart(fig_mm, use_container_width=True)
 
-# 2. EVOLUCIÓN POR JORNADA
+# 2. EVOLUCIÓN POR JORNADA (SEGUIMIENTO)
 with tab_evo:
     st.subheader("Seguimiento por jornada")
     st.caption(f"Comparativa alineada de puntuación y rendimiento en **{round_range_label}**.")
@@ -291,6 +290,7 @@ with tab_reg:
 
     view_deep = df_active[df_active["Mánager"].isin(active_managers)].copy()
 
+    # Subsección A: Consistencia y Forma
     st.markdown("#### 📐 Consistencia y Forma")
     consistency_cols = [
         "Pos",
@@ -320,6 +320,7 @@ with tab_reg:
         },
     )
 
+    # Subsección B: Gestión de Capitán
     st.markdown("#### ©️ Gestión de Capitán")
     captain_cols = [
         "Pos",
@@ -339,13 +340,6 @@ with tab_reg:
         use_container_width=True,
         hide_index=True,
         column_config={
-            "Pts Cap.": st.column_config.NumberColumn("Pts Cap.", format="%.1f"),
-            "Bonus Cap.": st.column_config.NumberColumn(
-                "Bonus Cap.",
-                format="%.1f",
-                help="Puntos extra aportados por el multiplicador del capitán respecto a su puntuación base.",
-            ),
-            "Sin Cap.": st.column_config.NumberColumn("Sin Cap.", format="%.1f"),
             "% Aporte Cap.": st.column_config.NumberColumn("% Aporte Cap.", format="%.1f%%"),
             "Mult. Promedio": st.column_config.NumberColumn("Mult. Promedio", format="%.2f"),
         },
@@ -360,14 +354,14 @@ with tab_reg:
         fig_cap = make_captain_bonus_bar(view_deep, color_map)
         st.plotly_chart(fig_cap, use_container_width=True)
 
-# 4. PROYECCIÓN
+# 4. PROYECCIÓN J17
 with tab_proj:
     if rem_rounds == 0:
         st.info(f"Se han completado las {TOTAL_ROUNDS} jornadas; las proyecciones coinciden con los puntos finales.")
-    else:
+    elif not is_full_season:
         st.caption(
-            f"Las proyecciones a J{TOTAL_ROUNDS} parten siempre de los **puntos acumulados reales de toda la temporada** "
-            f"(J1–J{current_round}) más `{rem_rounds}` jornadas restantes proyectadas por media global o forma de las últimas 3J."
+            "Las proyecciones a J17 parten siempre de los **puntos acumulados reales de toda la temporada** "
+            f"(J1–J{current_round})."
         )
 
     view_proj = df_season[df_season["Mánager"].isin(active_managers)].copy()
@@ -397,7 +391,7 @@ with tab_proj:
             "Dif. Proy. (Forma - Media)": st.column_config.NumberColumn(
                 "Tendencia (Forma - Media)",
                 format="%+d pts",
-                help=f"Diferencia de puntos proyectados a J{TOTAL_ROUNDS} entre mantener el ritmo de las últimas 3J frente a la media global.",
+                help="Diferencia de puntos proyectados entre mantener el ritmo de las últimas 3J frente a la media global.",
             ),
         },
     )
@@ -405,20 +399,11 @@ with tab_proj:
 # 5. FICHA POR MÁNAGER
 with tab_mgr:
     chosen = st.selectbox("Elige un mánager", options=all_managers)
-    mgr_scope_mode = st.radio(
-        "Ámbito de la ficha y gráficos",
-        options=["Temporada completa", f"Tramo activo ({round_range_label})"],
-        horizontal=True,
-        index=0 if is_full_season else 1,
-    )
-    use_active_in_mgr = mgr_scope_mode != "Temporada completa" and not is_full_season
-    mgr_df_source = df_active if use_active_in_mgr else df_season
-    mgr_rounds_plot = active_rounds if use_active_in_mgr else all_rounds
-
-    row = mgr_df_source[mgr_df_source["Mánager"] == chosen].iloc[0]
+    row = df_season[df_season["Mánager"] == chosen].iloc[0]
     chosen_norm = norm_key(chosen)
 
-    diag = build_manager_diagnostic(row, mgr_df_source)
+    # Diagnóstico rápido de fortaleza y punto de atención
+    diag = build_manager_diagnostic(row, df_season)
     d1, d2 = st.columns(2)
     with d1:
         st.success(f"**Fortaleza principal:** {diag['fortaleza']}")
@@ -467,7 +452,7 @@ with tab_mgr:
 
     fig_m, fig_c, fig_o = make_manager_mini_bars(
         chosen=chosen,
-        active_rounds=mgr_rounds_plot,
+        active_rounds=active_rounds,
         df_pts=df_pts_j,
         df_cap_pts=df_cap_j,
         df_ga=df_ga_j,
@@ -535,7 +520,7 @@ with tab_res:
             round_pts: int | None = None
             if selected_sum_round in df_pts_j.columns and m_name in df_pts_j.index:
                 val_p = df_pts_j.loc[m_name, selected_sum_round]
-                if val_p == val_p:
+                if val_p == val_p:  # not NaN
                     round_pts = int(round(float(val_p)))
 
             items_to_show.append((m_name, clean_txt, round_pts))
