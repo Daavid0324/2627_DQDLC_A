@@ -631,4 +631,3 @@ def make_manager_mini_bars(
         yaxis=dict(title="Total", tickfont=dict(size=11), range=[0, max_of * 1.18]),
     )
     return fig_m, fig_c, fig_o
-```[cite: 3]
