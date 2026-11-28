@@ -70,7 +70,6 @@ def find_excel_file(filename: str = EXCEL_FILENAME, base_dir: Path | None = None
         root.parent.parent,
         Path.cwd(),
     ]
-    # Eliminar duplicados manteniendo orden
     seen: set[Path] = set()
     valid_dirs: list[Path] = []
     for d in search_dirs:
@@ -290,20 +289,20 @@ def load_raw_excel_data(file_bytes: bytes) -> dict:
     df_assists_all = _extract_block_df(df_orig, ROW_ASSISTS_START, managers, all_round_cols, as_int=True)
     df_pac_all = _extract_block_df(df_orig, ROW_PAC_START, managers, all_round_cols, as_int=True)
 
-    # Filtrar solo jornadas donde haya al menos un dato registrado
     played_mask = df_pts_all.notna().any(axis=0)
     played_cols = [c for c in all_round_cols if played_mask[c]]
 
     df_pts = df_pts_all[played_cols]
     df_cap_base = df_cap_base_all[played_cols].fillna(0.0)
     df_mult = df_mult_all[played_cols].fillna(0.0)
-    df_cap_pts = (df_cap_base * df_mult).round(0)
+    # Mantener precisión decimal durante los cálculos intermedios; redondear en presentación
+    df_cap_pts = df_cap_base * df_mult
+    df_cap_bonus = df_cap_pts - df_cap_base
     df_goals = df_goals_all[played_cols].fillna(0.0)
     df_assists = df_assists_all[played_cols].fillna(0.0)
     df_ga = df_goals + df_assists
     df_pac = df_pac_all[played_cols].fillna(0.0)
 
-    # Hoja Capitanes (opcional)
     cap_extra: dict[str, dict] = {}
     cap_sheet_name = find_sheet_name(sheet_names, "Capitanes")
     if cap_sheet_name:
@@ -322,13 +321,11 @@ def load_raw_excel_data(file_bytes: bytes) -> dict:
                     "% Aporte Cap. Excel": round(safe_float(df_cap_sheet.iloc[r_i, CAP_COLS["% Aporte Cap."]]) * 100, 1) if n_cols > CAP_COLS["% Aporte Cap."] else 0.0,
                 }
 
-    # Hoja Mánagers (resúmenes editoriales)
     max_j_played = int(df_pts.notna().sum(axis=1).max()) if not df_pts.empty else 1
     summaries_by_round: dict[str, dict[str, str]] = {}
     mgr_sheet_name = find_sheet_name(sheet_names, "Mánagers")
     if mgr_sheet_name:
         df_mgr_sheet = xls.parse(sheet_name=mgr_sheet_name, header=None)
-        # FIX: pasamos lista de nombres (list[str]), no dicts
         summaries_by_round = extract_managers_summaries(
             df_mgr_sheet,
             max_j_played,
@@ -342,6 +339,7 @@ def load_raw_excel_data(file_bytes: bytes) -> dict:
         "df_cap_base": df_cap_base,
         "df_mult": df_mult,
         "df_cap_pts": df_cap_pts,
+        "df_cap_bonus": df_cap_bonus,
         "df_goals": df_goals,
         "df_assists": df_assists,
         "df_ga": df_ga,

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import numpy as np
 import pandas as pd
 from .data_loader import TOTAL_ROUNDS, norm_key
 
@@ -8,6 +7,7 @@ from .data_loader import TOTAL_ROUNDS, norm_key
 def compute_league_metrics(
     raw_data: dict,
     rounds: list[str] | None = None,
+    is_full_season: bool = True,
 ) -> pd.DataFrame:
     """
     Calcula de forma vectorizada la clasificación y todas las métricas analíticas
@@ -23,17 +23,15 @@ def compute_league_metrics(
     df_pts: pd.DataFrame = raw_data["df_pts"][target_rounds]
     df_cap_base: pd.DataFrame = raw_data["df_cap_base"][target_rounds]
     df_cap_pts: pd.DataFrame = raw_data["df_cap_pts"][target_rounds]
+    df_cap_bonus: pd.DataFrame = raw_data.get("df_cap_bonus", df_cap_pts - df_cap_base)[target_rounds]
     df_goals: pd.DataFrame = raw_data["df_goals"][target_rounds]
     df_assists: pd.DataFrame = raw_data["df_assists"][target_rounds]
     df_ga: pd.DataFrame = raw_data["df_ga"][target_rounds]
     df_pac: pd.DataFrame = raw_data["df_pac"][target_rounds]
     cap_extra: dict[str, dict] = raw_data["cap_extra"]
 
-    # Rankings vectorizados por columna (jornada), conservando índice por mánager
-    # FIX: evita colisiones cuando dos mánagers empatan en puntos en la misma jornada
     df_ranks = df_pts.rank(axis=0, ascending=False, method="min")
 
-    # Jornadas restantes globales respecto al total de la liga
     total_played_season = len(played_cols)
     rem_j = max(0, TOTAL_ROUNDS - total_played_season)
 
@@ -56,10 +54,10 @@ def compute_league_metrics(
 
         valid_idx = s_pts.index
         cap_tot = float(df_cap_pts.loc[m, valid_idx].sum()) if n_j else 0.0
-        cap_base_tot = float(df_cap_base.loc[m, valid_idx].sum()) if n_j else 0.0
-        net_bonus = int(round(cap_tot - cap_base_tot))
-        no_cap = int(round(tot - net_bonus))
-        pct_cap = round((cap_tot / tot * 100), 1) if tot > 0 else 0.0
+        bonus_tot = float(df_cap_bonus.loc[m, valid_idx].sum()) if n_j else 0.0
+        net_bonus_rounded = round(bonus_tot, 1)
+        no_cap = round(tot - bonus_tot, 1)
+        pct_cap_calc = round((cap_tot / tot * 100), 1) if tot > 0 else 0.0
 
         goals_tot = int(round(float(df_goals.loc[m, valid_idx].sum()))) if n_j else 0
         assists_tot = int(round(float(df_assists.loc[m, valid_idx].sum()))) if n_j else 0
@@ -72,6 +70,11 @@ def compute_league_metrics(
         top3_j = int((s_ranks <= 3).sum()) if not s_ranks.empty else 0
 
         extra = cap_extra.get(m) or cap_extra_norm.get(norm_key(m)) or {}
+        pct_cap_val = (
+            extra.get("% Aporte Cap. Excel", pct_cap_calc)
+            if (is_full_season and extra)
+            else pct_cap_calc
+        )
 
         rows.append(
             {
@@ -84,10 +87,10 @@ def compute_league_metrics(
                 "DE": round(sd, 1),
                 "CV": round(cv, 2),
                 "Últ. 3J": round(last3, 1),
-                "Pts Cap.": int(round(cap_tot)),
-                "Bonus Cap.": net_bonus,
+                "Pts Cap.": round(cap_tot, 1),
+                "Bonus Cap.": net_bonus_rounded,
                 "Sin Cap.": no_cap,
-                "% Aporte Cap.": extra.get("% Aporte Cap. Excel", pct_cap) if extra else pct_cap,
+                "% Aporte Cap.": pct_cap_val,
                 "Veces x3": extra.get("Veces x3", 0),
                 "Veces x2": extra.get("Veces x2", 0),
                 "Veces x1,5": extra.get("Veces x1,5", 0),
@@ -149,7 +152,7 @@ def build_manager_diagnostic(row: pd.Series, league_df: pd.DataFrame) -> dict[st
     if row["% Aporte Cap."] > cap_pct_league + 5:
         weaknesses.append(f"Alta dependencia del capitán ({row['% Aporte Cap.']}% de sus puntos)")
     elif row["Bonus Cap."] > 0:
-        strengths.append(f"Buen aprovechamiento del brazalete (+{int(row['Bonus Cap.'])} pts netos)")
+        strengths.append(f"Buen aprovechamiento del brazalete (+{row['Bonus Cap.']} pts netos)")
 
     return {
         "fortaleza": " · ".join(strengths[:2]) if strengths else "Rendimiento equilibrado en todos los apartados.",
