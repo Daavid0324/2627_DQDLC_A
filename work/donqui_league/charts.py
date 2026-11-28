@@ -4,6 +4,7 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 
+# Paleta accesible y consistente para asignar un color fijo a cada mánager
 MANAGER_PALETTE = [
     "#0F766E",  # Teal oscuro
     "#2563EB",  # Azul real
@@ -90,6 +91,7 @@ def make_dumbbell_range_chart(view_df: pd.DataFrame, round_label: str) -> go.Fig
     range_df = view_df.sort_values("Media / J", ascending=True)
     fig = go.Figure()
 
+    # Segmentos horizontales Mínima -> Máxima
     for _, r in range_df.iterrows():
         fig.add_trace(
             go.Scatter(
@@ -249,6 +251,10 @@ def make_regularity_quadrant_scatter(
     view_deep: pd.DataFrame,
     color_map: dict[str, str],
 ) -> go.Figure:
+    """
+    Scatter Media/J vs CV con líneas de referencia (medianas del grupo)
+    formando 4 cuadrantes interpretables y hover limpio sin solapes.
+    """
     med_avg = float(view_deep["Media / J"].median()) if not view_deep.empty else 0.0
     med_cv = float(view_deep["CV"].median()) if not view_deep.empty else 0.0
 
@@ -276,6 +282,7 @@ def make_regularity_quadrant_scatter(
         ),
     )
 
+    # Líneas de referencia de cuadrantes
     fig.add_vline(
         x=med_avg,
         line_dash="dash",
@@ -293,6 +300,7 @@ def make_regularity_quadrant_scatter(
         annotation_font=dict(size=10, color="#475569"),
     )
 
+    # Etiquetas de cuadrantes en las esquinas
     x_min, x_max = float(view_deep["Media / J"].min()), float(view_deep["Media / J"].max())
     y_max = float(view_deep["CV"].max())
     fig.add_annotation(
@@ -374,17 +382,9 @@ def make_projection_chart(
     leader_pts: int,
     total_rounds: int,
 ) -> go.Figure:
-    col_media = f"Proy. Media J{total_rounds}"
-    col_forma = f"Proy. Forma J{total_rounds}"
-    df_plot = view_proj.rename(
-        columns={
-            "Proy. Media J17": col_media,
-            "Proy. Forma J17": col_forma,
-        }
-    )
-    proj_long = df_plot.melt(
+    proj_long = view_proj.melt(
         id_vars=["Mánager"],
-        value_vars=["Puntos Totales", col_media, col_forma],
+        value_vars=["Puntos Totales", "Proy. Media J17", "Proy. Forma J17"],
         var_name="Escenario",
         value_name="Puntos",
     )
@@ -397,8 +397,8 @@ def make_projection_chart(
         text_auto=".0f",
         color_discrete_map={
             "Puntos Totales": "#64748B",
-            col_media: "#0F766E",
-            col_forma: "#2563EB",
+            "Proy. Media J17": "#0F766E",
+            "Proy. Forma J17": "#2563EB",
         },
         title=f"Puntos Actuales vs. Proyección a J{total_rounds} (Media vs. Últimas 3J)",
     )
@@ -465,12 +465,12 @@ def make_manager_mini_bars(
         yaxis=dict(title="Puntos", tickfont=dict(size=11), rangemode="tozero"),
     )
 
-    s_cap = df_cap_pts.loc[chosen, active_rounds].round(1).rename("Capitán")
+    s_cap = df_cap_pts.loc[chosen, active_rounds].rename("Capitán")
     fig_c = px.bar(
         s_cap,
         x=s_cap.index,
         y="Capitán",
-        text_auto=".1f",
+        text_auto=".0f",
         title=f"Puntos capitán — {chosen}",
         color_discrete_sequence=["#0F766E"],
     )
