@@ -31,7 +31,27 @@ st.set_page_config(
     page_title="Donqui League A — Analytics",
     page_icon="⚽",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="auto",
+)
+
+st.markdown(
+    """
+    <style>
+    .block-container {
+        padding-top: 1.25rem;
+        padding-bottom: 2rem;
+        padding-left: 1.2rem;
+        padding-right: 1.2rem;
+    }
+    div[data-testid="stMetricValue"] {
+        font-size: clamp(1.15rem, 2.2vw, 1.65rem);
+    }
+    div[data-testid="stTabs"] button[role="tab"] {
+        white-space: nowrap;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
 )
 
 APP_DIR = Path(__file__).resolve().parent
