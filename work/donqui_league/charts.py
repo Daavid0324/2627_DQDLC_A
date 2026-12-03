@@ -91,7 +91,6 @@ def make_dumbbell_range_chart(view_df: pd.DataFrame, round_label: str) -> go.Fig
     range_df = view_df.sort_values("Media / J", ascending=True)
     fig = go.Figure()
 
-    # Segmentos horizontales Mínima -> Máxima
     for _, r in range_df.iterrows():
         fig.add_trace(
             go.Scatter(
@@ -218,6 +217,70 @@ def make_evolution_line_chart(
     return fig
 
 
+def make_cumulative_rank_chart(
+    all_pts: pd.DataFrame,
+    active_managers: list[str],
+    active_rounds: list[str],
+    color_map: dict[str, str],
+) -> go.Figure:
+    """
+    Bump chart: muestra la evolución del puesto acumulado en la clasificación
+    general jornada a jornada (1.º arriba, 10.º abajo).
+    """
+    cum_pts = all_pts.fillna(0).cumsum(axis=1)
+    cum_ranks = cum_pts.rank(axis=0, ascending=False, method="min").astype(int)
+    sub_ranks = cum_ranks.loc[active_managers, active_rounds]
+
+    df_melt = (
+        sub_ranks.reset_index()
+        .rename(columns={"index": "Mánager"})
+        .melt(id_vars="Mánager", var_name="Jornada", value_name="Puesto")
+    )
+
+    fig = px.line(
+        df_melt,
+        x="Jornada",
+        y="Puesto",
+        color="Mánager",
+        color_discrete_map=color_map,
+        category_orders={"Jornada": active_rounds},
+        markers=True,
+        title="Evolución del puesto en la clasificación general",
+    )
+    fig.update_traces(
+        marker=dict(size=8, line=dict(width=1, color="#111827")),
+        line=dict(width=2.5),
+    )
+    apply_clean_layout(
+        fig,
+        height=430,
+        title="Evolución del puesto en la clasificación general",
+        top_margin=70,
+        right_margin=25,
+    )
+    n_mgr = len(all_pts)
+    fig.update_layout(
+        hovermode="x unified",
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.02,
+            xanchor="left",
+            x=0,
+            font=dict(size=12),
+        ),
+        xaxis=dict(title="Jornada", tickfont=dict(size=12)),
+        yaxis=dict(
+            title="Posición",
+            tickfont=dict(size=12),
+            autorange=False,
+            range=[n_mgr + 0.5, 0.5],
+            dtick=1,
+        ),
+    )
+    return fig
+
+
 def make_points_heatmap(sub_pts: pd.DataFrame) -> go.Figure:
     pts_min = int(sub_pts.min().min()) if not sub_pts.isna().all().all() else 0
     pts_max = int(sub_pts.max().max()) if not sub_pts.isna().all().all() else 100
@@ -282,7 +345,6 @@ def make_regularity_quadrant_scatter(
         ),
     )
 
-    # Líneas de referencia de cuadrantes
     fig.add_vline(
         x=med_avg,
         line_dash="dash",
@@ -300,7 +362,6 @@ def make_regularity_quadrant_scatter(
         annotation_font=dict(size=10, color="#475569"),
     )
 
-    # Etiquetas de cuadrantes en las esquinas
     x_min, x_max = float(view_deep["Media / J"].min()), float(view_deep["Media / J"].max())
     y_max = float(view_deep["CV"].max())
     fig.add_annotation(
