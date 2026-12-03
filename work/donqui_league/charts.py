@@ -491,7 +491,7 @@ def make_regularity_quadrant_scatter(
 
     raw_y_max = float(ordered_df["CV"].max()) if not ordered_df.empty else 0.5
     y_min = 0.0
-    y_max = max(0.1, raw_y_max * 0.8)
+    y_max = max(0.1, raw_y_max)
 
     _add_collision_free_labels(
         fig=fig,
