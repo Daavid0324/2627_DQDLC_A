@@ -6,6 +6,7 @@ import streamlit as st
 from donqui_league.charts import (
     build_manager_color_map,
     make_captain_bonus_bar,
+    make_cumulative_rank_chart,
     make_dumbbell_range_chart,
     make_evolution_line_chart,
     make_manager_mini_bars,
@@ -90,7 +91,8 @@ df_pts_j = raw_data["df_pts"]
 df_cap_j = raw_data["df_cap_pts"]
 df_ga_j = raw_data["df_ga"]
 df_pac_j = raw_data["df_pac"]
-summaries_by_round = raw_data["summaries_by_round"]
+league_summary = raw_data.get("league_summary", {"general_highlights": [], "by_manager": {}})
+summaries_by_round = raw_data.get("summaries_by_round", {})
 all_rounds = raw_data["played_cols"]
 
 if not all_rounds or df_pts_j.empty:
@@ -107,7 +109,6 @@ color_map = build_manager_color_map(all_managers)
 # --- FILTROS EN SIDEBAR ---
 st.sidebar.header("🎛️ Filtros de análisis")
 
-# Reiniciar filtro si cambió el archivo cargado a otro con distinta lista de mánagers
 if (
     st.session_state.get("mgr_filter_source") != source_key
     or "mgr_filter" not in st.session_state
@@ -177,7 +178,6 @@ round_range_label = (
 )
 st.sidebar.caption(f"Jornadas activas: **{', '.join(active_rounds)}**")
 
-# Métricas recalculadas dinámicamente sobre el tramo de jornadas seleccionado
 df_active = (
     df_season
     if is_full_season
@@ -206,7 +206,7 @@ tab_vis, tab_evo, tab_reg, tab_proj, tab_mgr, tab_res = st.tabs(
         "📊 Regularidad y Capitán",
         "🎯 Proyección J17",
         "🕵️ Ficha por Mánager",
-        "📝 Resúmenes por Jornada",
+        "📝 Resumen de la Liga",
     ]
 )
 
@@ -215,7 +215,6 @@ with tab_vis:
     if not is_full_season:
         st.info(f"Mostrando clasificación y estadísticas acumuladas del tramo filtrado: **{round_range_label}**.")
 
-    # Jerarquía lógica: Identidad -> Rendimiento global -> Aporte estadístico -> Extremos
     overview_cols = [
         "Pos",
         "Mánager",
@@ -261,13 +260,16 @@ with tab_vis:
 # 2. EVOLUCIÓN POR JORNADA (SEGUIMIENTO)
 with tab_evo:
     st.subheader("Seguimiento por jornada")
-    st.caption(f"Comparativa alineada de puntuación y rendimiento en **{round_range_label}**.")
+    st.caption(f"Comparativa alineada de puntuación y clasificación acumulada en **{round_range_label}**.")
 
     sub_pts = df_pts_j.loc[active_managers, active_rounds].copy().dropna(how="all")
 
     if sub_pts.empty:
         st.info("No hay datos de seguimiento para los filtros seleccionados.")
     else:
+        fig_rank = make_cumulative_rank_chart(df_pts_j, active_managers, active_rounds, color_map)
+        st.plotly_chart(fig_rank, use_container_width=True)
+
         fig_line = make_evolution_line_chart(sub_pts, active_rounds, color_map)
         st.plotly_chart(fig_line, use_container_width=True)
 
@@ -290,7 +292,6 @@ with tab_reg:
 
     view_deep = df_active[df_active["Mánager"].isin(active_managers)].copy()
 
-    # Subsección A: Consistencia y Forma
     st.markdown("#### 📐 Consistencia y Forma")
     consistency_cols = [
         "Pos",
@@ -320,7 +321,6 @@ with tab_reg:
         },
     )
 
-    # Subsección B: Gestión de Capitán
     st.markdown("#### ©️ Gestión de Capitán")
     captain_cols = [
         "Pos",
@@ -402,7 +402,6 @@ with tab_mgr:
     row = df_season[df_season["Mánager"] == chosen].iloc[0]
     chosen_norm = norm_key(chosen)
 
-    # Diagnóstico rápido de fortaleza y punto de atención
     diag = build_manager_diagnostic(row, df_season)
     d1, d2 = st.columns(2)
     with d1:
@@ -410,37 +409,39 @@ with tab_mgr:
     with d2:
         st.warning(f"**Punto de atención:** {diag['atencion']}")
 
-    ordered_summary_rounds = sorted(
-        [
-            rk
-            for rk, m_map in summaries_by_round.items()
-            if any(norm_key(k) == chosen_norm and v.strip() for k, v in m_map.items())
-        ],
-        key=lambda x: int(round_num_str(x)) if round_num_str(x).isdigit() else 0,
-    )
+    # Leer ficha editorial desde la hoja 'Resumen' (prioritario) o 'Mánagers' (legacy)
+    mgr_res_map = {norm_key(k): v for k, v in league_summary.get("by_manager", {}).items()}
+    res_entry = mgr_res_map.get(chosen_norm)
 
-    if ordered_summary_rounds:
-        last_rk = ordered_summary_rounds[-1]
-        last_map = {norm_key(k): v for k, v in summaries_by_round[last_rk].items()}
-        raw_last = last_map.get(chosen_norm, "")
-        clean_last = clean_lead_name(chosen, raw_last)
-        main_last, fact_last = split_summary_and_fact(clean_last)
-
-        st.markdown(f"### 🗞️ Resumen — {chosen} (JORNADA {round_num_str(last_rk)})")
+    if res_entry and (res_entry.get("evolucion") or res_entry.get("curiosidad")):
+        st.markdown(f"### 🗞️ Crónica y Perfil — {chosen}")
         with st.container(border=True):
-            st.markdown(main_last)
-            if fact_last:
-                st.caption(f"💡 *Dato curioso:* {fact_last}")
-
-        if len(ordered_summary_rounds) > 1:
-            with st.expander(f"Evolución en la hoja 'Mánagers' para {chosen} ({len(ordered_summary_rounds)} jornadas)"):
-                for rk in reversed(ordered_summary_rounds):
-                    rk_map = {norm_key(k): v for k, v in summaries_by_round[rk].items()}
-                    txt_rk = rk_map.get(chosen_norm, "")
-                    if txt_rk:
-                        st.markdown(f"**JORNADA {round_num_str(rk)}:** {txt_rk}")
+            if res_entry.get("evolucion"):
+                st.markdown(f"**Evolución:** {res_entry['evolucion']}")
+            if res_entry.get("curiosidad"):
+                st.info(f"💡 **Estadística curiosa:** {res_entry['curiosidad']}")
+    elif summaries_by_round:
+        ordered_summary_rounds = sorted(
+            [
+                rk
+                for rk, m_map in summaries_by_round.items()
+                if any(norm_key(k) == chosen_norm and v.strip() for k, v in m_map.items())
+            ],
+            key=lambda x: int(round_num_str(x)) if round_num_str(x).isdigit() else 0,
+        )
+        if ordered_summary_rounds:
+            last_rk = ordered_summary_rounds[-1]
+            last_map = {norm_key(k): v for k, v in summaries_by_round[last_rk].items()}
+            raw_last = last_map.get(chosen_norm, "")
+            clean_last = clean_lead_name(chosen, raw_last)
+            main_last, fact_last = split_summary_and_fact(clean_last)
+            st.markdown(f"### 🗞️ Resumen — {chosen} (JORNADA {round_num_str(last_rk)})")
+            with st.container(border=True):
+                st.markdown(main_last)
+                if fact_last:
+                    st.caption(f"💡 *Dato curioso:* {fact_last}")
     else:
-        st.caption(f"No hay resumen en la hoja 'Mánagers' del Excel para **{chosen}**.")
+        st.caption(f"No hay crónica en la hoja 'Resumen' del Excel para **{chosen}**.")
 
     m1, m2, m3, m4, m5, m6 = st.columns(6)
     m1.metric("Puesto", f"#{int(row['Pos'])}")
@@ -467,82 +468,64 @@ with tab_mgr:
     with r_cols[2]:
         st.plotly_chart(fig_o, use_container_width=True)
 
-# 6. RESÚMENES POR JORNADA
+# 6. RESUMEN DE LA LIGA (HOJA 'RESUMEN')
 with tab_res:
-    st.subheader("Resúmenes por jornada")
-    st.caption("Lectura limpia desde la hoja **Mánagers** del Excel.")
+    st.subheader("Radiografía general y análisis por mánager")
+    st.caption("Lectura estructurada desde la hoja **Resumen** del Excel.")
 
-    ordered_rounds_all = sorted(
-        summaries_by_round.keys(),
-        key=lambda x: int(round_num_str(x)) if round_num_str(x).isdigit() else 0,
-    )
+    general_highlights = league_summary.get("general_highlights", [])
+    by_manager_summary = league_summary.get("by_manager", {})
+    by_manager_norm = {norm_key(k): v for k, v in by_manager_summary.items()}
 
-    if not ordered_rounds_all:
-        st.info("No se encontraron resúmenes en la hoja 'Mánagers' del Excel.")
+    if general_highlights:
+        st.markdown("#### 📌 Claves de la temporada")
+        hl_cols = st.columns(min(len(general_highlights), 3))
+        for idx, hl in enumerate(general_highlights):
+            with hl_cols[idx % len(hl_cols)]:
+                with st.container(border=True):
+                    st.markdown(f"**{hl['title']}**")
+                    st.markdown(hl["detail"])
+        st.divider()
+
+    if not by_manager_summary:
+        st.info("No se encontraron fichas de mánagers en la hoja 'Resumen' del Excel.")
     else:
-        f_col1, f_col2, f_col3, f_col4 = st.columns([1.6, 2, 1.8, 1.3])
+        f_col1, f_col2 = st.columns([3, 1])
         with f_col1:
-            selected_sum_round = st.selectbox(
-                "Jornada",
-                options=ordered_rounds_all,
-                index=len(ordered_rounds_all) - 1,
-                format_func=lambda rk: f"JORNADA {round_num_str(rk)}",
-            )
-        with f_col2:
             search_q = st.text_input(
-                "Filtrar por mánager o texto",
-                placeholder="Ej. Donqui, capitán, J11...",
+                "Buscar por mánager, evolución o estadística curiosa",
+                placeholder="Ej. Donqui, remontada, x3, porterías a cero...",
             ).strip().casefold()
-        with f_col3:
-            sort_mode = st.selectbox(
-                "Ordenar tarjetas por",
-                options=["Clasificación general", "Puntos en la jornada"],
-            )
-        with f_col4:
+        with f_col2:
             st.write("")
             st.write("")
-            show_facts = st.toggle("Mostrar dato curioso", value=True)
+            show_facts = st.toggle("Mostrar estadística curiosa", value=True)
 
-        mgr_map = summaries_by_round.get(selected_sum_round, {})
-        mgr_map_norm = {norm_key(k): v for k, v in mgr_map.items()}
-
-        items_to_show: list[tuple[str, str, int | None]] = []
+        cards_to_show: list[tuple[str, dict[str, str], pd.Series]] = []
         for m_name in all_managers:
             if m_name not in active_managers:
                 continue
-            raw_txt = mgr_map.get(m_name) or mgr_map_norm.get(norm_key(m_name))
-            if not raw_txt:
+            entry = by_manager_summary.get(m_name) or by_manager_norm.get(norm_key(m_name))
+            if not entry:
                 continue
-            clean_txt = clean_lead_name(m_name, raw_txt)
-            if search_q and search_q not in m_name.casefold() and search_q not in clean_txt.casefold():
+            full_blob = f"{m_name} {entry.get('evolucion', '')} {entry.get('curiosidad', '')}".casefold()
+            if search_q and search_q not in full_blob:
                 continue
+            m_row = df_season[df_season["Mánager"] == m_name].iloc[0]
+            cards_to_show.append((m_name, entry, m_row))
 
-            round_pts: int | None = None
-            if selected_sum_round in df_pts_j.columns and m_name in df_pts_j.index:
-                val_p = df_pts_j.loc[m_name, selected_sum_round]
-                if val_p == val_p:  # not NaN
-                    round_pts = int(round(float(val_p)))
-
-            items_to_show.append((m_name, clean_txt, round_pts))
-
-        if sort_mode == "Puntos en la jornada":
-            items_to_show.sort(key=lambda item: (item[2] is not None, item[2] or -1), reverse=True)
-
-        if not items_to_show:
-            st.info(
-                f"No hay resúmenes que coincidan con el filtro en **JORNADA {round_num_str(selected_sum_round)}**."
-            )
+        if not cards_to_show:
+            st.info("No hay análisis que coincidan con el filtro aplicado.")
         else:
-            st.caption(
-                f"Mostrando {len(items_to_show)} mánagers en **JORNADA {round_num_str(selected_sum_round)}**."
-            )
+            st.caption(f"Mostrando **{len(cards_to_show)}** mánagers ordenados por clasificación general.")
             grid_cols = st.columns(2)
-            for idx, (m_name, clean_txt, round_pts) in enumerate(items_to_show):
-                main_txt, fact_txt = split_summary_and_fact(clean_txt)
-                pts_badge = f" · `{round_pts} pts`" if round_pts is not None else ""
+            for idx, (m_name, entry, m_row) in enumerate(cards_to_show):
+                pos_num = int(m_row["Pos"])
+                pts_num = int(m_row["Puntos Totales"])
                 with grid_cols[idx % 2]:
                     with st.container(border=True):
-                        st.markdown(f"#### {m_name}{pts_badge}")
-                        st.markdown(main_txt)
-                        if show_facts and fact_txt:
-                            st.caption(f"💡 *Dato curioso:* {fact_txt}")
+                        st.markdown(f"#### #{pos_num} {m_name} · `{pts_num} pts`")
+                        if entry.get("evolucion"):
+                            st.markdown(f"**Evolución:** {entry['evolucion']}")
+                        if show_facts and entry.get("curiosidad"):
+                            st.caption(f"💡 **Estadística curiosa:** {entry['curiosidad']}")
