@@ -502,7 +502,7 @@ def make_regularity_quadrant_scatter(
         color_col="Mánager",
         color_map=color_map,
         x_range=(x_min, x_max),
-        y_range=(y_min-2, y_max-2),
+        y_range=(y_min*0.7, y_max*0.7),
     )
 
     fig.add_vline(
