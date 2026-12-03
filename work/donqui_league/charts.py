@@ -64,15 +64,16 @@ def _add_collision_free_labels(
     x_col: str,
     y_col: str,
     label_col: str,
+    color_col: str,
+    color_map: dict[str, str],
     x_range: tuple[float, float],
     y_range: tuple[float, float],
-    plot_width_px: float = 520.0,
+    plot_width_px: float = 540.0,
     plot_height_px: float = 340.0,
 ) -> None:
     """
-    Calcula coordenadas aproximadas en píxeles de cada punto y busca el desplazamiento
-    (ax, ay) óptimo alrededor del marcador para evitar cualquier solape entre etiquetas
-    y otros marcadores, incluso en pantallas estrechas.
+    Coloca cada nombre cerca de su marcador sin cajas opacas ni flechas cruzadas,
+    eligiendo el desplazamiento (ax, ay) con menor colisión entre etiquetas y puntos.
     """
     x0, x1 = x_range
     y0, y1 = y_range
@@ -81,36 +82,37 @@ def _add_collision_free_labels(
 
     def to_px(xv: float, yv: float) -> tuple[float, float]:
         px_x = ((xv - x0) / x_span) * plot_width_px
-        px_y = ((y1 - yv) / y_span) * plot_height_px  # eje Y invertido en pantalla
+        px_y = ((y1 - yv) / y_span) * plot_height_px
         return px_x, px_y
 
     points_px = [to_px(float(r[x_col]), float(r[y_col])) for _, r in df.iterrows()]
     placed_boxes: list[tuple[float, float, float, float]] = []
 
-    # Candidatos de desplazamiento en píxeles: (ax, ay)
+    # Desplazamientos cortos y limpios en píxeles (sin flechas)
     candidate_offsets = [
-        (0, -18),
-        (0, 20),
-        (26, 0),
-        (-26, 0),
-        (22, -16),
-        (-22, -16),
-        (22, 18),
-        (-22, 18),
-        (0, -30),
-        (0, 32),
-        (36, -12),
-        (-36, -12),
-        (36, 14),
-        (-36, 14),
+        (0, -16),
+        (0, 18),
+        (24, 0),
+        (-24, 0),
+        (20, -14),
+        (-20, -14),
+        (20, 16),
+        (-20, 16),
+        (0, -28),
+        (0, 30),
+        (32, -10),
+        (-32, -10),
+        (32, 12),
+        (-32, 12),
     ]
 
     for idx, (_, row) in enumerate(df.iterrows()):
         label_txt = str(row[label_col])
+        mgr_name = str(row[color_col])
         cx, cy = points_px[idx]
-        # Ancho y alto estimados de la caja de texto en píxeles
-        box_w = max(44.0, len(label_txt) * 6.8 + 8.0)
-        box_h = 18.0
+
+        box_w = max(42.0, len(label_txt) * 6.5 + 6.0)
+        box_h = 16.0
 
         best_offset = candidate_offsets[0]
         best_penalty = float("inf")
@@ -125,29 +127,28 @@ def _add_collision_free_labels(
 
             penalty = 0.0
 
-            # Penalizar salida de los bordes del área de trazado
-            if left < 4:
-                penalty += (4 - left) * 50
-            if right > plot_width_px - 4:
-                penalty += (right - (plot_width_px - 4)) * 50
-            if top < 4:
-                penalty += (4 - top) * 50
-            if bottom > plot_height_px - 4:
-                penalty += (bottom - (plot_height_px - 4)) * 50
+            if left < 6:
+                penalty += (6 - left) * 60
+            if right > plot_width_px - 6:
+                penalty += (right - (plot_width_px - 6)) * 60
+            if top < 6:
+                penalty += (6 - top) * 60
+            if bottom > plot_height_px - 6:
+                penalty += (bottom - (plot_height_px - 6)) * 60
 
-            # Penalizar solape con otros marcadores
+            # Evitar pisar marcadores de otros mánagers
             for j, (ox, oy) in enumerate(points_px):
                 if j == idx:
                     continue
-                if (left - 8 <= ox <= right + 8) and (top - 8 <= oy <= bottom + 8):
-                    penalty += 800.0
+                if (left - 7 <= ox <= right + 7) and (top - 7 <= oy <= bottom + 7):
+                    penalty += 900.0
 
-            # Penalizar solape con cajas de texto ya colocadas
+            # Evitar pisar otras etiquetas ya colocadas
             for b_l, b_t, b_r, b_b in placed_boxes:
                 overlap_x = min(right, b_r) - max(left, b_l)
                 overlap_y = min(bottom, b_b) - max(top, b_t)
-                if overlap_x > -4 and overlap_y > -4:
-                    penalty += max(1.0, overlap_x + 4) * max(1.0, overlap_y + 4) * 20.0
+                if overlap_x > -3 and overlap_y > -3:
+                    penalty += max(1.0, overlap_x + 3) * max(1.0, overlap_y + 3) * 25.0
 
             if penalty < best_penalty:
                 best_penalty = penalty
@@ -161,25 +162,20 @@ def _add_collision_free_labels(
             (tx_f - box_w / 2.0, ty_f - box_h / 2.0, tx_f + box_w / 2.0, ty_f + box_h / 2.0)
         )
 
-        # Mostrar línea guía sutil solo si la etiqueta tuvo que desplazarse lejos
-        needs_leader = (ax_f ** 2 + ay_f ** 2) > (24 ** 2)
         fig.add_annotation(
             x=float(row[x_col]),
             y=float(row[y_col]),
-            text=label_txt,
+            text=f"<b>{label_txt}</b>",
             ax=ax_f,
             ay=ay_f,
             xref="x",
             yref="y",
             axref="pixel",
             ayref="pixel",
-            showarrow=needs_leader,
-            arrowhead=0,
-            arrowwidth=1,
-            arrowcolor="#94A3B8",
-            bgcolor="rgba(255, 255, 255, 0.78)",
-            borderpad=2,
-            font=dict(size=11, color="#111827"),
+            showarrow=False,
+            bgcolor="rgba(0, 0, 0, 0)",
+            borderwidth=0,
+            font=dict(size=11, color=color_map.get(mgr_name, "#E2E8F0")),
         )
 
 
@@ -455,8 +451,8 @@ def make_regularity_quadrant_scatter(
     color_map: dict[str, str],
 ) -> go.Figure:
     """
-    Scatter Media/J vs CV con etiquetas sin solape junto a cada marcador,
-    sin leyenda y adaptado a cualquier ancho de pantalla.
+    Scatter Media/J vs CV con nombres limpios (sin caja gris ni flecha)
+    junto a cada marcador y sin leyenda.
     """
     med_avg = float(view_deep["Media / J"].median()) if not view_deep.empty else 0.0
     med_cv = float(view_deep["CV"].median()) if not view_deep.empty else 0.0
@@ -472,10 +468,10 @@ def make_regularity_quadrant_scatter(
         color_discrete_map=color_map,
         hover_name="Mánager",
         custom_data=["Mediana / J", "DE", "Top 3 J", "Victorias J"],
-        title="Cuadrantes de Regularidad (CV) vs. Media por Jornada",
+        title="Cuadrantes de Regularidad (CV) vs. Media / J",
     )
     fig.update_traces(
-        marker=dict(line=dict(width=1.2, color="#111827"), opacity=0.92),
+        marker=dict(line=dict(width=1.4, color="#FFFFFF"), opacity=0.92),
         hovertemplate=(
             "<b>%{hovertext}</b><br>"
             "Media / J: %{x:.1f} pts<br>"
@@ -489,7 +485,7 @@ def make_regularity_quadrant_scatter(
 
     raw_x_min = float(ordered_df["Media / J"].min()) if not ordered_df.empty else 0.0
     raw_x_max = float(ordered_df["Media / J"].max()) if not ordered_df.empty else 100.0
-    x_pad = max(2.8, (raw_x_max - raw_x_min) * 0.16)
+    x_pad = max(3.0, (raw_x_max - raw_x_min) * 0.16)
     x_min = raw_x_min - x_pad
     x_max = raw_x_max + x_pad
 
@@ -497,13 +493,14 @@ def make_regularity_quadrant_scatter(
     y_min = 0.0
     y_max = max(0.1, raw_y_max * 1.18)
 
-    # Colocar nombres de mánagers junto a los marcadores evitando colisiones
     _add_collision_free_labels(
         fig=fig,
         df=ordered_df,
         x_col="Media / J",
         y_col="CV",
         label_col="Mánager",
+        color_col="Mánager",
+        color_map=color_map,
         x_range=(x_min, x_max),
         y_range=(y_min, y_max),
     )
@@ -514,7 +511,7 @@ def make_regularity_quadrant_scatter(
         line_color="#64748B",
         annotation_text=f"Mediana ({med_avg:.1f})",
         annotation_position="top left",
-        annotation_font=dict(size=10, color="#475569"),
+        annotation_font=dict(size=10, color="#94A3B8"),
     )
     fig.add_hline(
         y=med_cv,
@@ -522,24 +519,24 @@ def make_regularity_quadrant_scatter(
         line_color="#64748B",
         annotation_text=f"Mediana CV ({med_cv:.2f})",
         annotation_position="bottom right",
-        annotation_font=dict(size=10, color="#475569"),
+        annotation_font=dict(size=10, color="#94A3B8"),
     )
 
     fig.add_annotation(
         x=x_max, y=0.008, text="★ Élite regular", showarrow=False,
-        xanchor="right", yanchor="bottom", font=dict(size=10, color="#0F766E"),
+        xanchor="right", yanchor="bottom", font=dict(size=10, color="#14B8A6"),
     )
     fig.add_annotation(
         x=x_max, y=y_max * 0.98, text="⚡ Explosivo", showarrow=False,
-        xanchor="right", yanchor="top", font=dict(size=10, color="#D97706"),
+        xanchor="right", yanchor="top", font=dict(size=10, color="#F59E0B"),
     )
     fig.add_annotation(
         x=x_min, y=0.008, text="🛡️ Regular bajo", showarrow=False,
-        xanchor="left", yanchor="bottom", font=dict(size=10, color="#475569"),
+        xanchor="left", yanchor="bottom", font=dict(size=10, color="#94A3B8"),
     )
     fig.add_annotation(
         x=x_min, y=y_max * 0.98, text="⚠️ Irregular bajo", showarrow=False,
-        xanchor="left", yanchor="top", font=dict(size=10, color="#DC2626"),
+        xanchor="left", yanchor="top", font=dict(size=10, color="#F87171"),
     )
 
     apply_clean_layout(
