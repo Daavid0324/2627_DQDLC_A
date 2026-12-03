@@ -315,17 +315,23 @@ def make_regularity_quadrant_scatter(
     color_map: dict[str, str],
 ) -> go.Figure:
     """
-    Scatter Media/J vs CV con líneas de referencia (medianas del grupo)
-    formando 4 cuadrantes interpretables y hover limpio sin solapes.
+    Scatter Media/J vs CV con etiquetas de nombre junto a cada marcador,
+    sin leyenda y con líneas de referencia (medianas del grupo).
     """
     med_avg = float(view_deep["Media / J"].median()) if not view_deep.empty else 0.0
     med_cv = float(view_deep["CV"].median()) if not view_deep.empty else 0.0
 
+    # Alternar posición de etiqueta para reducir solapes entre puntos cercanos
+    positions_cycle = ["top center", "bottom center", "middle right", "middle left"]
+    ordered_df = view_deep.sort_values(["Media / J", "CV"], ascending=[True, True]).reset_index(drop=True)
+    text_positions = [positions_cycle[i % len(positions_cycle)] for i in range(len(ordered_df))]
+
     fig = px.scatter(
-        view_deep,
+        ordered_df,
         x="Media / J",
         y="CV",
         size="Top 3 J",
+        text="Mánager",
         color="Mánager",
         color_discrete_map=color_map,
         hover_name="Mánager",
@@ -333,7 +339,10 @@ def make_regularity_quadrant_scatter(
         title="Cuadrantes de Regularidad (CV) vs. Media por Jornada",
     )
     fig.update_traces(
-        marker=dict(line=dict(width=1.2, color="#111827"), opacity=0.9),
+        textposition=text_positions,
+        textfont=dict(size=11, color="#111827"),
+        cliponaxis=False,
+        marker=dict(line=dict(width=1.2, color="#111827"), opacity=0.92),
         hovertemplate=(
             "<b>%{hovertext}</b><br>"
             "Media / J: %{x:.1f} pts<br>"
@@ -362,8 +371,10 @@ def make_regularity_quadrant_scatter(
         annotation_font=dict(size=10, color="#475569"),
     )
 
-    x_min, x_max = float(view_deep["Media / J"].min()), float(view_deep["Media / J"].max())
-    y_max = float(view_deep["CV"].max())
+    x_min = float(ordered_df["Media / J"].min()) - 2.2
+    x_max = float(ordered_df["Media / J"].max()) + 2.2
+    y_max = float(ordered_df["CV"].max()) * 1.12
+
     fig.add_annotation(
         x=x_max, y=0.01, text="★ Élite regular", showarrow=False,
         xanchor="right", yanchor="bottom", font=dict(size=10, color="#0F766E"),
@@ -383,22 +394,15 @@ def make_regularity_quadrant_scatter(
 
     apply_clean_layout(
         fig,
-        height=420,
+        height=430,
         title="Cuadrantes de Regularidad (CV) vs. Media por Jornada",
         top_margin=60,
-        right_margin=25,
+        right_margin=35,
     )
     fig.update_layout(
-        legend=dict(
-            orientation="h",
-            yanchor="bottom",
-            y=1.02,
-            xanchor="left",
-            x=0,
-            font=dict(size=11),
-        ),
-        xaxis=dict(title="Media / J (mayor = mejor)", tickfont=dict(size=12)),
-        yaxis=dict(title="CV (menor = más regular)", tickfont=dict(size=12), rangemode="tozero"),
+        showlegend=False,
+        xaxis=dict(title="Media / J (mayor = mejor)", tickfont=dict(size=12), range=[x_min, x_max]),
+        yaxis=dict(title="CV (menor = más regular)", tickfont=dict(size=12), range=[0, y_max]),
     )
     return fig
 
