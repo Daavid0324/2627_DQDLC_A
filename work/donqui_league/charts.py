@@ -491,7 +491,7 @@ def make_regularity_quadrant_scatter(
 
     raw_y_max = float(ordered_df["CV"].max()) if not ordered_df.empty else 0.5
     y_min = 0.0
-    y_max = max(0.1, raw_y_max * 1.18)
+    y_max = max(0.1, raw_y_max * 0.8)
 
     _add_collision_free_labels(
         fig=fig,
@@ -502,7 +502,7 @@ def make_regularity_quadrant_scatter(
         color_col="Mánager",
         color_map=color_map,
         x_range=(x_min, x_max),
-        y_range=(y_min*0.7, y_max*0.7),
+        y_range=(y_min, y_max),
     )
 
     fig.add_vline(
