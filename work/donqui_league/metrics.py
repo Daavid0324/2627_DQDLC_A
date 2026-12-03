@@ -15,6 +15,7 @@ def compute_league_metrics(
     """
     played_cols: list[str] = raw_data["played_cols"]
     target_rounds = [r for r in (rounds or played_cols) if r in played_cols]
+    is_full_season = target_rounds == played_cols
 
     managers: list[str] = raw_data["managers"]
     if not target_rounds:
@@ -22,6 +23,7 @@ def compute_league_metrics(
 
     df_pts: pd.DataFrame = raw_data["df_pts"][target_rounds]
     df_cap_base: pd.DataFrame = raw_data["df_cap_base"][target_rounds]
+    df_mult: pd.DataFrame = raw_data["df_mult"][target_rounds]
     df_cap_pts: pd.DataFrame = raw_data["df_cap_pts"][target_rounds]
     df_goals: pd.DataFrame = raw_data["df_goals"][target_rounds]
     df_assists: pd.DataFrame = raw_data["df_assists"][target_rounds]
@@ -29,11 +31,8 @@ def compute_league_metrics(
     df_pac: pd.DataFrame = raw_data["df_pac"][target_rounds]
     cap_extra: dict[str, dict] = raw_data["cap_extra"]
 
-    # Rankings vectorizados por columna (jornada), conservando índice por mánager
-    # FIX: evita colisiones cuando dos mánagers empatan en puntos en la misma jornada
     df_ranks = df_pts.rank(axis=0, ascending=False, method="min")
 
-    # Jornadas restantes globales respecto al total de la liga
     total_played_season = len(played_cols)
     rem_j = max(0, TOTAL_ROUNDS - total_played_season)
 
@@ -61,6 +60,15 @@ def compute_league_metrics(
         no_cap = int(round(tot - net_bonus))
         pct_cap = round((cap_tot / tot * 100), 1) if tot > 0 else 0.0
 
+        s_mult = df_mult.loc[m, valid_idx]
+        s_cbase = df_cap_base.loc[m, valid_idx]
+        dyn_x3 = int((np.isclose(s_mult, 3.0)).sum()) if n_j else 0
+        dyn_x2 = int((np.isclose(s_mult, 2.0)).sum()) if n_j else 0
+        dyn_x15 = int((np.isclose(s_mult, 1.5)).sum()) if n_j else 0
+        active_mults = s_mult[s_mult > 0]
+        dyn_mult_avg = round(float(active_mults.mean()), 2) if not active_mults.empty else 0.0
+        dyn_cap_top = int((s_cbase >= 5).sum()) if n_j else 0
+
         goals_tot = int(round(float(df_goals.loc[m, valid_idx].sum()))) if n_j else 0
         assists_tot = int(round(float(df_assists.loc[m, valid_idx].sum()))) if n_j else 0
         ga_tot = int(round(float(df_ga.loc[m, valid_idx].sum()))) if n_j else 0
@@ -71,7 +79,7 @@ def compute_league_metrics(
         wins_j = int((s_ranks == 1).sum()) if not s_ranks.empty else 0
         top3_j = int((s_ranks <= 3).sum()) if not s_ranks.empty else 0
 
-        extra = cap_extra.get(m) or cap_extra_norm.get(norm_key(m)) or {}
+        extra = (cap_extra.get(m) or cap_extra_norm.get(norm_key(m)) or {}) if is_full_season else {}
 
         rows.append(
             {
@@ -88,11 +96,11 @@ def compute_league_metrics(
                 "Bonus Cap.": net_bonus,
                 "Sin Cap.": no_cap,
                 "% Aporte Cap.": extra.get("% Aporte Cap. Excel", pct_cap) if extra else pct_cap,
-                "Veces x3": extra.get("Veces x3", 0),
-                "Veces x2": extra.get("Veces x2", 0),
-                "Veces x1,5": extra.get("Veces x1,5", 0),
-                "Mult. Promedio": extra.get("Mult. Promedio", 0.0),
-                "Cap. Top (≥5)": extra.get("Cap. Top (≥5)", 0),
+                "Veces x3": extra.get("Veces x3", dyn_x3) if extra else dyn_x3,
+                "Veces x2": extra.get("Veces x2", dyn_x2) if extra else dyn_x2,
+                "Veces x1,5": extra.get("Veces x1,5", dyn_x15) if extra else dyn_x15,
+                "Mult. Promedio": extra.get("Mult. Promedio", dyn_mult_avg) if extra else dyn_mult_avg,
+                "Cap. Top (≥5)": extra.get("Cap. Top (≥5)", dyn_cap_top) if extra else dyn_cap_top,
                 "Goles": goals_tot,
                 "Asistencias": assists_tot,
                 "G+A": ga_tot,
