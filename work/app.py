@@ -312,7 +312,28 @@ with tab_reg:
 
     view_deep = df_active[df_active["Mánager"].isin(active_managers)].copy()
 
-    st.markdown("#### 📐 Consistencia y Forma")
+
+    col_title, col_help = st.columns([0.74, 0.26], vertical_alignment="center")
+    
+    with col_title:
+        st.subheader("#### 📐Consistencia y forma")
+    
+    with col_help:
+        with st.popover("ℹ️ Qué significa cada columna", width="stretch"):
+            st.markdown(
+                """
+                **Guía de métricas de Consistencia y Forma:**
+    
+                * **Media / J:** Promedio de puntos obtenidos por jornada disputada.
+                * **Mediana / J:** Valor central de tus puntuaciones; evita que una jornada excepcionalmente alta o baja distorsione tu rendimiento habitual.
+                * **DE (Desviación Estándar):** Mide cuánto se alejan tus puntos respecto a tu media. Cuanto más baja, más estable eres.
+                * **CV (Coeficiente de Variación):** Relación entre la desviación estándar y la media (`DE / Media`). Permite comparar la regularidad entre mánagers con distintas medias: **menor CV = mayor regularidad**.
+                * **Top 3 J:** Número de jornadas en las que terminaste entre los 3 mejores de la liga.
+                * **Victorias J:** Número de jornadas ganadas en primera posición.
+                * **Bonus Cap.:** Puntos netos extra aportados por la elección de capitán en el periodo seleccionado.
+                * **Forma (últimas J):** Media de puntos en el tramo reciente de jornadas para medir tu tendencia actual.
+                """
+            )
     consistency_cols = [
         "Pos",
         "Mánager",
