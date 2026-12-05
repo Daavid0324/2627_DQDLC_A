@@ -70,6 +70,7 @@ def _add_collision_free_labels(
     y_range: tuple[float, float],
     plot_width_px: float = 540.0,
     plot_height_px: float = 340.0,
+    candidate_offsets: list[tuple[int, int]] | None = None,
 ) -> None:
     """
     Coloca cada nombre cerca de su marcador sin cajas opacas ni flechas cruzadas,
@@ -88,23 +89,18 @@ def _add_collision_free_labels(
     points_px = [to_px(float(r[x_col]), float(r[y_col])) for _, r in df.iterrows()]
     placed_boxes: list[tuple[float, float, float, float]] = []
 
-    # Desplazamientos cortos y limpios en píxeles (sin flechas)
-    candidate_offsets = [
-        (0, -16),
-        (0, 18),
-        (24, 0),
-        (-24, 0),
-        (20, -14),
-        (-20, -14),
-        (20, 16),
-        (-20, 16),
-        (0, -28),
-        (0, 30),
-        (32, -10),
-        (-32, -10),
-        (32, 12),
-        (-32, 12),
-    ]
+    if candidate_offsets is None:
+        candidate_offsets = [
+            (0, 18),
+            (16, 18),
+            (-16, 18),
+            (0, 28),
+            (24, 0),
+            (-24, 0),
+            (0, -18),
+            (20, -14),
+            (-20, -14),
+        ]
 
     for idx, (_, row) in enumerate(df.iterrows()):
         label_txt = str(row[label_col])
@@ -493,39 +489,17 @@ def make_regularity_quadrant_scatter(
     y_min = 0.0
     y_max = max(0.1, raw_y_max * 1.2)
 
-def _add_collision_free_labels(
-    fig: go.Figure,
-    df: pd.DataFrame,
-    x_col: str,
-    y_col: str,
-    label_col: str,
-    color_col: str,
-    color_map: dict[str, str],
-    x_range: tuple[float, float],
-    y_range: tuple[float, float],
-    plot_width_px: float = 540.0,
-    plot_height_px: float = 340.0,
-    candidate_offsets: list[tuple[int, int]] | None = None,
-) -> None:
-    """
-    Coloca cada nombre cerca de su marcador sin cajas opacas ni flechas cruzadas,
-    eligiendo el desplazamiento (ax, ay) con menor colisión entre etiquetas y puntos.
-    """
-    x0, x1 = x_range
-    y0, y1 = y_range
-    x_span = max(x1 - x0, 1e-6)
-    y_span = max(y1 - y0, 1e-6)
-
-    def to_px(xv: float, yv: float) -> tuple[float, float]:
-        px_x = ((xv - x0) / x_span) * plot_width_px
-        px_y = ((y1 - yv) / y_span) * plot_height_px
-        return px_x, px_y
-
-    points_px = [to_px(float(r[x_col]), float(r[y_col])) for _, r in df.iterrows()]
-    placed_boxes: list[tuple[float, float, float, float]] = []
-
-    if candidate_offsets is None:
-        candidate_offsets = [
+    _add_collision_free_labels(
+        fig=fig,
+        df=ordered_df,
+        x_col="Media / J",
+        y_col="CV",
+        label_col="Mánager",
+        color_col="Mánager",
+        color_map=color_map,
+        x_range=(x_min, x_max),
+        y_range=(y_min, y_max),
+        candidate_offsets=[
             (0, 18),
             (16, 18),
             (-16, 18),
@@ -535,79 +509,8 @@ def _add_collision_free_labels(
             (0, -18),
             (20, -14),
             (-20, -14),
-        ]
-
-    for idx, (_, row) in enumerate(df.iterrows()):
-        label_txt = str(row[label_col])
-        mgr_name = str(row[color_col])
-        cx, cy = points_px[idx]
-
-        box_w = max(42.0, len(label_txt) * 6.5 + 6.0)
-        box_h = 16.0
-
-        best_offset = candidate_offsets[0]
-        best_penalty = float("inf")
-
-        for ax, ay in candidate_offsets:
-            tx = cx + ax
-            ty = cy + ay
-            left = tx - box_w / 2.0
-            right = tx + box_w / 2.0
-            top = ty - box_h / 2.0
-            bottom = ty + box_h / 2.0
-
-            penalty = 0.0
-
-            if left < 6:
-                penalty += (6 - left) * 60
-            if right > plot_width_px - 6:
-                penalty += (right - (plot_width_px - 6)) * 60
-            if top < 6:
-                penalty += (6 - top) * 60
-            if bottom > plot_height_px - 6:
-                penalty += (bottom - (plot_height_px - 6)) * 60
-
-            # Evitar pisar marcadores de otros mánagers
-            for j, (ox, oy) in enumerate(points_px):
-                if j == idx:
-                    continue
-                if (left - 7 <= ox <= right + 7) and (top - 7 <= oy <= bottom + 7):
-                    penalty += 900.0
-
-            # Evitar pisar otras etiquetas ya colocadas
-            for b_l, b_t, b_r, b_b in placed_boxes:
-                overlap_x = min(right, b_r) - max(left, b_l)
-                overlap_y = min(bottom, b_b) - max(top, b_t)
-                if overlap_x > -3 and overlap_y > -3:
-                    penalty += max(1.0, overlap_x + 3) * max(1.0, overlap_y + 3) * 25.0
-
-            if penalty < best_penalty:
-                best_penalty = penalty
-                best_offset = (ax, ay)
-                if penalty == 0.0:
-                    break
-
-        ax_f, ay_f = best_offset
-        tx_f, ty_f = cx + ax_f, cy + ay_f
-        placed_boxes.append(
-            (tx_f - box_w / 2.0, ty_f - box_h / 2.0, tx_f + box_w / 2.0, ty_f + box_h / 2.0)
-        )
-
-        fig.add_annotation(
-            x=float(row[x_col]),
-            y=float(row[y_col]),
-            text=f"<b>{label_txt}</b>",
-            ax=ax_f,
-            ay=ay_f,
-            xref="x",
-            yref="y",
-            axref="pixel",
-            ayref="pixel",
-            showarrow=False,
-            bgcolor="rgba(0, 0, 0, 0)",
-            borderwidth=0,
-            font=dict(size=11, color=color_map.get(mgr_name, "#E2E8F0")),
-        )
+        ],
+    )
 
     fig.add_vline(
         x=med_avg,
