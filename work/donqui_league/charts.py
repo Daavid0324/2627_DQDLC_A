@@ -452,7 +452,7 @@ def make_regularity_quadrant_scatter(
 ) -> go.Figure:
     """
     Scatter Media/J vs CV con nombres limpios (sin caja gris ni flecha)
-    junto a cada marcador y sin leyenda.
+    colocados por defecto un poco por debajo de cada marcador y sin leyenda.
     """
     med_avg = float(view_deep["Media / J"].median()) if not view_deep.empty else 0.0
     med_cv = float(view_deep["CV"].median()) if not view_deep.empty else 0.0
@@ -491,7 +491,7 @@ def make_regularity_quadrant_scatter(
 
     raw_y_max = float(ordered_df["CV"].max()) if not ordered_df.empty else 0.5
     y_min = 0.0
-    y_max = max(0.1, raw_y_max*1.2)
+    y_max = max(0.1, raw_y_max * 1.2)
 
     _add_collision_free_labels(
         fig=fig,
@@ -503,6 +503,7 @@ def make_regularity_quadrant_scatter(
         color_map=color_map,
         x_range=(x_min, x_max),
         y_range=(y_min, y_max),
+        default_offset=(0, 18),
     )
 
     fig.add_vline(
