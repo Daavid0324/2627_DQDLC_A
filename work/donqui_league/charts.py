@@ -447,8 +447,8 @@ def make_regularity_quadrant_scatter(
     color_map: dict[str, str],
 ) -> go.Figure:
     """
-    Scatter Media/J vs CV con los nombres colocados por debajo de cada marcador,
-    sin cajas opacas, sin flechas y sin leyenda.
+    Scatter Media/J vs CV con los nombres colocados por debajo de cada marcador
+    sin invadir círculos ni chocar entre sí, sin cajas opacas, sin flechas y sin leyenda.
     """
     med_avg = float(view_deep["Media / J"].median()) if not view_deep.empty else 0.0
     med_cv = float(view_deep["CV"].median()) if not view_deep.empty else 0.0
@@ -482,34 +482,32 @@ def make_regularity_quadrant_scatter(
         ),
     )
 
-    # Desplazamiento en píxeles (ax, ay) hacia abajo respecto al centro del marcador.
-    # Con yanchor="top", ay positivo baja el borde superior del texto por debajo del círculo.
+    # xshift desplaza el texto en píxeles a izquierda/derecha; yshift negativo
+    # baja el texto por debajo del borde inferior del marcador (yanchor="top").
     label_offsets: dict[str, tuple[int, int]] = {
-        "Fanaka": (-10, 30),
-        "David": (8, 30),
-        "Juanjo": (2, 30),
-        "Bep": (-8, 30),
-        "Alejandrete": (0, 30),
-        "Kikeslot": (8, 30),
-        "Xdecano": (0, 30),
-        "Jmsaenzrueda": (0, 30),
-        "Xoseliki": (0, 30),
-        "Donqui": (0, 30),
+        "Fanaka": (-16, -16),
+        "David": (14, -20),
+        "Juanjo": (2, -18),
+        "Bep": (-12, -15),
+        "Alejandrete": (0, -22),
+        "Kikeslot": (12, -18),
+        "Xdecano": (0, -18),
+        "Jmsaenzrueda": (0, -22),
+        "Xoseliki": (0, -24),
+        "Donqui": (0, -25),
     }
 
     for _, row in ordered_df.iterrows():
         mgr = str(row["Mánager"])
-        ax, ay = label_offsets.get(mgr, (0, 15))
+        xshift, yshift = label_offsets.get(mgr, (0, -18))
         fig.add_annotation(
             x=float(row["Media / J"]),
             y=float(row["CV"]),
             text=f"<b>{mgr}</b>",
-            ax=ax,
-            ay=ay,
+            xshift=xshift,
+            yshift=yshift,
             xref="x",
             yref="y",
-            axref="pixel",
-            ayref="pixel",
             xanchor="center",
             yanchor="top",
             showarrow=False,
@@ -520,12 +518,12 @@ def make_regularity_quadrant_scatter(
 
     raw_x_min = float(ordered_df["Media / J"].min()) if not ordered_df.empty else 0.0
     raw_x_max = float(ordered_df["Media / J"].max()) if not ordered_df.empty else 100.0
-    x_pad = max(3.0, (raw_x_max - raw_x_min) * 0.14)
+    x_pad = max(3.5, (raw_x_max - raw_x_min) * 0.16)
     x_min = raw_x_min - x_pad
     x_max = raw_x_max + x_pad
 
     raw_y_max = float(ordered_df["CV"].max()) if not ordered_df.empty else 0.5
-    y_min = -0.030
+    y_min = -0.04
     y_max = max(0.1, raw_y_max * 1.18)
 
     fig.add_vline(
