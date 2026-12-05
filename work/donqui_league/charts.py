@@ -33,25 +33,27 @@ def apply_clean_layout(
     fig: go.Figure,
     height: int = 410,
     title: str | None = None,
-    top_margin: int = 65,
-    right_margin: int = 30,
-    bottom_margin: int = 35,
+    top_margin: int = 85,
+    right_margin: int = 24,
+    bottom_margin: int = 45,
 ) -> go.Figure:
     """Aplica layout responsivo, márgenes seguros y automargin para móvil y escritorio."""
     if title is not None:
         fig.update_layout(
             title=dict(
                 text=title,
-                font=dict(size=14),
+                font=dict(size=13),
                 x=0.0,
                 xanchor="left",
+                y=0.98,
+                yanchor="top",
             )
         )
     fig.update_layout(
         autosize=True,
         height=height,
-        margin=dict(l=16, r=right_margin, t=top_margin, b=bottom_margin),
-        font=dict(size=12),
+        margin=dict(l=12, r=right_margin, t=top_margin, b=bottom_margin),
+        font=dict(size=11),
     )
     fig.update_xaxes(automargin=True)
     fig.update_yaxes(automargin=True)
