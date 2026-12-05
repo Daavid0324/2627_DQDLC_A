@@ -499,7 +499,7 @@ def make_regularity_quadrant_scatter(
 
     for _, row in ordered_df.iterrows():
         mgr = str(row["Mánager"])
-        ax, ay = label_offsets.get(mgr, (0, 25))
+        ax, ay = label_offsets.get(mgr, (0, 100))
         fig.add_annotation(
             x=float(row["Media / J"]),
             y=float(row["CV"]),
