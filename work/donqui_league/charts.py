@@ -447,13 +447,16 @@ def make_regularity_quadrant_scatter(
     color_map: dict[str, str],
 ) -> go.Figure:
     """
-    Scatter Media/J vs CV con nombres limpios (sin caja gris ni flecha)
-    colocados por defecto un poco por debajo de cada marcador y sin leyenda.
+    Scatter Media/J vs CV con los nombres colocados por debajo de cada marcador,
+    sin cajas opacas, sin flechas y sin leyenda.
     """
     med_avg = float(view_deep["Media / J"].median()) if not view_deep.empty else 0.0
     med_cv = float(view_deep["CV"].median()) if not view_deep.empty else 0.0
 
-    ordered_df = view_deep.sort_values(["Media / J", "CV"], ascending=[True, True]).reset_index(drop=True)
+    ordered_df = (
+        view_deep.sort_values(["Media / J", "CV"], ascending=[True, True])
+        .reset_index(drop=True)
+    )
 
     fig = px.scatter(
         ordered_df,
@@ -479,35 +482,51 @@ def make_regularity_quadrant_scatter(
         ),
     )
 
+    # Desplazamiento en píxeles (ax, ay) hacia abajo respecto al centro del marcador.
+    # Con yanchor="top", ay positivo baja el borde superior del texto por debajo del círculo.
+    label_offsets: dict[str, tuple[int, int]] = {
+        "Fanaka": (-10, 14),
+        "David": (8, 18),
+        "Juanjo": (2, 16),
+        "Bep": (-8, 13),
+        "Alejandrete": (0, 18),
+        "Kikeslot": (8, 16),
+        "Xdecano": (0, 16),
+        "Jmsaenzrueda": (0, 18),
+        "Xoseliki": (0, 18),
+        "Donqui": (0, 19),
+    }
+
+    for _, row in ordered_df.iterrows():
+        mgr = str(row["Mánager"])
+        ax, ay = label_offsets.get(mgr, (0, 16))
+        fig.add_annotation(
+            x=float(row["Media / J"]),
+            y=float(row["CV"]),
+            text=f"<b>{mgr}</b>",
+            ax=ax,
+            ay=ay,
+            xref="x",
+            yref="y",
+            axref="pixel",
+            ayref="pixel",
+            xanchor="center",
+            yanchor="top",
+            showarrow=False,
+            bgcolor="rgba(0, 0, 0, 0)",
+            borderwidth=0,
+            font=dict(size=11, color=color_map.get(mgr, "#E2E8F0")),
+        )
+
     raw_x_min = float(ordered_df["Media / J"].min()) if not ordered_df.empty else 0.0
     raw_x_max = float(ordered_df["Media / J"].max()) if not ordered_df.empty else 100.0
-    x_pad = max(3.0, (raw_x_max - raw_x_min) * 0.16)
+    x_pad = max(3.0, (raw_x_max - raw_x_min) * 0.14)
     x_min = raw_x_min - x_pad
     x_max = raw_x_max + x_pad
 
     raw_y_max = float(ordered_df["CV"].max()) if not ordered_df.empty else 0.5
     y_min = -0.015
-    y_max = max(0.1, raw_y_max * 1.2)
-
-    _add_collision_free_labels(
-        fig=fig,
-        df=ordered_df,
-        x_col="Media / J",
-        y_col="CV",
-        label_col="Mánager",
-        color_col="Mánager",
-        color_map=color_map,
-        x_range=(x_min, x_max),
-        y_range=(y_min, y_max),
-       candidate_offsets=[
-            (0, 18),
-            (18, 18),
-            (-18, 18),
-            (0, 28),
-            (24, 14),
-            (-24, 14),
-        ]
-    )
+    y_max = max(0.1, raw_y_max * 1.18)
 
     fig.add_vline(
         x=med_avg,
@@ -527,7 +546,7 @@ def make_regularity_quadrant_scatter(
     )
 
     fig.add_annotation(
-        x=x_max, y=0.008, text="★ Élite regular", showarrow=False,
+        x=x_max, y=0.005, text="★ Élite regular", showarrow=False,
         xanchor="right", yanchor="bottom", font=dict(size=10, color="#14B8A6"),
     )
     fig.add_annotation(
@@ -535,7 +554,7 @@ def make_regularity_quadrant_scatter(
         xanchor="right", yanchor="top", font=dict(size=10, color="#F59E0B"),
     )
     fig.add_annotation(
-        x=x_min, y=0.008, text="🛡️ Regular bajo", showarrow=False,
+        x=x_min, y=0.005, text="🛡️ Regular bajo", showarrow=False,
         xanchor="left", yanchor="bottom", font=dict(size=10, color="#94A3B8"),
     )
     fig.add_annotation(
