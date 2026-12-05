@@ -485,21 +485,21 @@ def make_regularity_quadrant_scatter(
     # Desplazamiento en píxeles (ax, ay) hacia abajo respecto al centro del marcador.
     # Con yanchor="top", ay positivo baja el borde superior del texto por debajo del círculo.
     label_offsets: dict[str, tuple[int, int]] = {
-        "Fanaka": (-10, 14),
-        "David": (8, 18),
-        "Juanjo": (2, 16),
-        "Bep": (-8, 13),
-        "Alejandrete": (0, 18),
-        "Kikeslot": (8, 16),
-        "Xdecano": (0, 16),
-        "Jmsaenzrueda": (0, 18),
-        "Xoseliki": (0, 18),
-        "Donqui": (0, 19),
+        "Fanaka": (-10, 30),
+        "David": (8, 30),
+        "Juanjo": (2, 30),
+        "Bep": (-8, 30),
+        "Alejandrete": (0, 30),
+        "Kikeslot": (8, 30),
+        "Xdecano": (0, 30),
+        "Jmsaenzrueda": (0, 30),
+        "Xoseliki": (0, 30),
+        "Donqui": (0, 30),
     }
 
     for _, row in ordered_df.iterrows():
         mgr = str(row["Mánager"])
-        ax, ay = label_offsets.get(mgr, (0, 100))
+        ax, ay = label_offsets.get(mgr, (0, 15))
         fig.add_annotation(
             x=float(row["Media / J"]),
             y=float(row["CV"]),
