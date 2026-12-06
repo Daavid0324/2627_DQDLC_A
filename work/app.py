@@ -748,13 +748,13 @@ with tab6:
         fig_heat_cap.update_layout(height=360)
         st.plotly_chart(fig_heat_cap, use_container_width=True)
 
-    with cap_h2:
+with cap_h2:
         sub_mult = df_cap_mult_j.loc[selected_managers, selected_rounds]
         fig_heat_mult = px.imshow(
             sub_mult,
             text_auto=True,
             aspect="auto",
-            color_continuous_scale="Amber",
+            color_continuous_scale="Oranges",
             title="Multiplicador de Capitán por Jornada (x3 / x2 / x1,5)",
         )
         fig_heat_mult.update_layout(height=360)
