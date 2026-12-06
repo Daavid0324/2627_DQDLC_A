@@ -1,81 +1,196 @@
-from __future__ import annotations
-
 from pathlib import Path
+import numpy as np
+import pandas as pd
+import plotly.express as px
 import streamlit as st
 
-from donqui_league.charts import (
-    build_manager_color_map,
-    make_captain_bonus_bar,
-    make_cumulative_rank_chart,
-    make_dumbbell_range_chart,
-    make_evolution_line_chart,
-    make_manager_mini_bars,
-    make_points_heatmap,
-    make_projection_chart,
-    make_regularity_quadrant_scatter,
-    make_total_points_bar,
-)
-from donqui_league.data_loader import (
-    EXCEL_FILENAME,
-    TOTAL_ROUNDS,
-    clean_lead_name,
-    find_excel_file,
-    load_raw_excel_data,
-    norm_key,
-    round_num_str,
-    split_summary_and_fact,
-)
-from donqui_league.metrics import build_manager_diagnostic, compute_league_metrics
-
 st.set_page_config(
-    page_title="Donqui League A — Analytics",
+    page_title="Donqui League — Analytics",
     page_icon="⚽",
     layout="wide",
-    initial_sidebar_state="auto",
+    initial_sidebar_state="expanded",
 )
 
-st.markdown(
-    """
-    <style>
-    .block-container {
-        padding-top: 1.25rem;
-        padding-bottom: 2rem;
-        padding-left: 1.2rem;
-        padding-right: 1.2rem;
-    }
-    div[data-testid="stMetricValue"] {
-        font-size: clamp(1.15rem, 2.2vw, 1.65rem);
-    }
-    div[data-testid="stTabs"] button[role="tab"] {
-        white-space: nowrap;
-    }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
-
-APP_DIR = Path(__file__).resolve().parent
+EXCEL_FILENAME = "262701_DQDLC_A_v003.xlsx"
+MERCADO_EXCEL_FILENAME = "mercado_donqui_league.xlsx"
 
 
-@st.cache_data(show_spinner="Leyendo archivo Excel...")
-def cached_read_file_bytes(path_str: str, mtime_ns: int, size: int) -> bytes:
-    """Cachea la lectura de disco vinculada a mtime y tamaño para evitar I/O en cada rerun."""
-    return Path(path_str).read_bytes()
+def find_file_in_repo(filename: str, fallback_keywords: list[str] | None = None) -> Path | None:
+    """Busca un archivo en la carpeta de la app, raíz del repo o subcarpetas."""
+    app_dir = Path(__file__).resolve().parent
+    search_dirs = [
+        app_dir,
+        app_dir.parent,
+        app_dir.parent.parent,
+        Path.cwd(),
+    ]
+
+    for folder in search_dirs:
+        if folder.exists() and folder.is_dir():
+            exact = folder / filename
+            if exact.is_file():
+                return exact
+
+    for folder in search_dirs:
+        if folder.exists() and folder.is_dir():
+            candidates = sorted(
+                [p for p in folder.rglob("*.xlsx") if not p.name.startswith("~$")],
+                key=lambda p: p.stat().st_mtime,
+                reverse=True,
+            )
+            if fallback_keywords:
+                for kw in fallback_keywords:
+                    matched = [p for p in candidates if kw.lower() in p.name.lower()]
+                    if matched:
+                        return matched[0]
+            if candidates and not fallback_keywords:
+                return candidates[0]
+
+    return None
 
 
-@st.cache_data(show_spinner="Procesando datos de Donqui League...")
-def cached_load_raw(source_key: str, file_bytes: bytes) -> dict:
-    return load_raw_excel_data(file_bytes)
+def formato_eur(valor) -> str:
+    if pd.isna(valor):
+        return "0 €"
+    return f"{int(round(float(valor))):,}".replace(",", ".") + " €"
 
 
-@st.cache_data(show_spinner=False)
-def cached_compute_metrics(source_key: str, file_bytes: bytes, rounds_tuple: tuple[str, ...]):
-    raw_data = cached_load_raw(source_key, file_bytes)
-    return compute_league_metrics(raw_data, list(rounds_tuple))
+@st.cache_data(ttl=60)
+def load_league_data(source):
+    df_orig = pd.read_excel(source, sheet_name="Datos Originales", header=None)
+
+    managers = []
+    pts_matrix = {}
+    cap_matrix = {}
+    ga_matrix = {}
+    pac_matrix = {}
+
+    for idx in range(10):
+        name = str(df_orig.iloc[5 + idx, 0]).strip()
+        raw_pts = df_orig.iloc[5 + idx, 8:25].tolist()
+
+        played_pts = []
+        round_labels = []
+        for j_i, val in enumerate(raw_pts):
+            if pd.notna(val) and str(val).strip() != "":
+                played_pts.append(float(val))
+                round_labels.append(f"J{j_i + 1}")
+
+        n_j = len(played_pts)
+        rem_j = max(0, 17 - n_j)
+
+        cap_b = [
+            float(df_orig.iloc[19 + idx, 8 + j]) if pd.notna(df_orig.iloc[19 + idx, 8 + j]) else 0.0
+            for j in range(n_j)
+        ]
+        mult = [
+            float(df_orig.iloc[69 + idx, 8 + j]) if pd.notna(df_orig.iloc[69 + idx, 8 + j]) else 0.0
+            for j in range(n_j)
+        ]
+        goals = [
+            float(df_orig.iloc[32 + idx, 8 + j]) if pd.notna(df_orig.iloc[32 + idx, 8 + j]) else 0.0
+            for j in range(n_j)
+        ]
+        assists = [
+            float(df_orig.iloc[44 + idx, 8 + j]) if pd.notna(df_orig.iloc[44 + idx, 8 + j]) else 0.0
+            for j in range(n_j)
+        ]
+        pac = [
+            float(df_orig.iloc[56 + idx, 8 + j]) if pd.notna(df_orig.iloc[56 + idx, 8 + j]) else 0.0
+            for j in range(n_j)
+        ]
+
+        tot = sum(played_pts)
+        cap_round_pts = [round(b * m) for b, m in zip(cap_b, mult)]
+        cap_pts = sum(cap_round_pts)
+        net_bonus = cap_pts - sum(cap_b)
+        no_cap = tot - net_bonus
+
+        avg = np.mean(played_pts) if n_j else 0.0
+        med = np.median(played_pts) if n_j else 0.0
+        sd = np.std(played_pts, ddof=1) if n_j > 1 else 0.0
+        cv = (sd / avg) if avg else 0.0
+        last3 = np.mean(played_pts[-3:]) if n_j >= 3 else avg
+        last_j = int(played_pts[-1]) if n_j else 0
+
+        ranks = []
+        for j in range(n_j):
+            col_vals = [
+                float(df_orig.iloc[5 + k, 8 + j])
+                for k in range(10)
+                if pd.notna(df_orig.iloc[5 + k, 8 + j]) and str(df_orig.iloc[5 + k, 8 + j]).strip() != ""
+            ]
+            ordered = sorted(col_vals, reverse=True)
+            ranks.append(ordered.index(played_pts[j]) + 1)
+
+        ga_tot = int(sum(goals) + sum(assists))
+        managers.append(
+            {
+                "Mánager": name,
+                "Jornadas": n_j,
+                "Puntos Totales": int(tot),
+                f"J{n_j}": last_j,
+                "Media / J": round(avg, 1),
+                "Mediana / J": round(med, 1),
+                "DE": round(sd, 1),
+                "CV": round(cv, 2),
+                "Últ. 3J": round(last3, 1),
+                "Bonus Cap.": int(net_bonus),
+                "Sin Cap.": int(no_cap),
+                "Goles": int(sum(goals)),
+                "Asistencias": int(sum(assists)),
+                "G+A": ga_tot,
+                "Pts / (G+A)": round(tot / ga_tot, 1) if ga_tot else 0.0,
+                "PaC": int(sum(pac)),
+                "Pos. Media": round(np.mean(ranks), 1) if ranks else 0.0,
+                "Victorias J": sum(1 for r in ranks if r == 1),
+                "Top 3 J": sum(1 for r in ranks if r <= 3),
+                "Proy. Media J17": int(round(tot + avg * rem_j)),
+                "Proy. Forma J17": int(round(tot + last3 * rem_j)),
+                "Mínima": int(min(played_pts)) if played_pts else 0,
+                "Máxima": int(max(played_pts)) if played_pts else 0,
+            }
+        )
+
+        pts_matrix[name] = dict(zip(round_labels, [int(x) for x in played_pts]))
+        cap_matrix[name] = dict(zip(round_labels, cap_round_pts))
+        ga_matrix[name] = dict(zip(round_labels, [int(g + a) for g, a in zip(goals, assists)]))
+        pac_matrix[name] = dict(zip(round_labels, [int(p) for p in pac]))
+
+    df_cls = (
+        pd.DataFrame(managers)
+        .sort_values(["Puntos Totales", "Media / J"], ascending=False)
+        .reset_index(drop=True)
+    )
+    df_cls.insert(0, "Pos", df_cls.index + 1)
+    leader_pts = df_cls["Puntos Totales"].iloc[0]
+    df_cls.insert(3, "Dif. Líder", df_cls["Puntos Totales"] - leader_pts)
+
+    df_pts_j = pd.DataFrame.from_dict(pts_matrix, orient="index").reindex(df_cls["Mánager"])
+    df_cap_j = pd.DataFrame.from_dict(cap_matrix, orient="index").reindex(df_cls["Mánager"])
+    df_ga_j = pd.DataFrame.from_dict(ga_matrix, orient="index").reindex(df_cls["Mánager"])
+    df_pac_j = pd.DataFrame.from_dict(pac_matrix, orient="index").reindex(df_cls["Mánager"])
+    return df_cls, df_pts_j, df_cap_j, df_ga_j, df_pac_j
+
+
+@st.cache_data(ttl=60)
+def load_market_data(source):
+    xls = pd.ExcelFile(source)
+    sheets = xls.sheet_names
+
+    df_resumen = pd.read_excel(xls, sheet_name="Resumen_Managers") if "Resumen_Managers" in sheets else pd.DataFrame()
+    df_gasto_dest = pd.read_excel(xls, sheet_name="Gasto_Hacia_Destino") if "Gasto_Hacia_Destino" in sheets else pd.DataFrame()
+    df_patrones = pd.read_excel(xls, sheet_name="Patrones_Clausulazos") if "Patrones_Clausulazos" in sheets else pd.DataFrame()
+    df_movs = pd.read_excel(xls, sheet_name="Movimientos") if "Movimientos" in sheets else pd.DataFrame()
+
+    if not df_gasto_dest.empty and "comprador" in df_gasto_dest.columns:
+        df_gasto_dest = df_gasto_dest.set_index("comprador")
+
+    return df_resumen, df_gasto_dest, df_patrones, df_movs
 
 
 st.title("⚽ Donqui League — Centro Analítico")
-st.caption("Actualizado desde la última versión del Excel de la liga")
+st.caption("Actualizado automáticamente desde los archivos Excel de la liga en el repositorio")
 
 col_top_1, col_top_2 = st.columns([6, 1])
 with col_top_2:
@@ -83,406 +198,170 @@ with col_top_2:
         st.cache_data.clear()
         st.rerun()
 
-excel_path = find_excel_file(EXCEL_FILENAME, base_dir=APP_DIR)
+excel_path = find_file_in_repo(EXCEL_FILENAME, fallback_keywords=["DQDLC"])
 if excel_path is not None:
-    stat = excel_path.stat()
-    resolved_str = str(excel_path.resolve())
-    source_key = f"file::{resolved_str}::{stat.st_mtime_ns}::{stat.st_size}"
-    file_bytes = cached_read_file_bytes(resolved_str, stat.st_mtime_ns, stat.st_size)
-    st.caption(f"Fuente activa: `{excel_path.name}`")
+    liga_source = str(excel_path)
 else:
     st.warning(
-        f"No se encontró `{EXCEL_FILENAME}` ni otro archivo `.xlsx` en el repositorio. "
-        "Sube el Excel aquí para cargarlo al instante:"
+        f"No se encontró `{EXCEL_FILENAME}` en el repositorio. "
+        "Sube el Excel de puntuación aquí para cargarlo al instante:"
     )
-    uploaded_file = st.file_uploader("Sube el Excel (.xlsx)", type=["xlsx"])
-    if uploaded_file is None:
+    uploaded_liga = st.file_uploader("Sube el Excel de puntuación (.xlsx)", type=["xlsx"], key="up_liga")
+    if uploaded_liga is None:
         st.stop()
-    file_bytes = uploaded_file.getvalue()
-    source_key = f"upload::{uploaded_file.name}::{len(file_bytes)}"
+    liga_source = uploaded_liga
 
-try:
-    raw_data = cached_load_raw(source_key, file_bytes)
-except ValueError as err:
-    st.error(f"Error de estructura en el archivo Excel: {err}")
-    st.stop()
+mercado_path = find_file_in_repo(MERCADO_EXCEL_FILENAME, fallback_keywords=["mercado"])
+if mercado_path is not None:
+    mercado_source = str(mercado_path)
+else:
+    mercado_source = st.file_uploader(
+        f"Opcional: sube `{MERCADO_EXCEL_FILENAME}` si aún no está en GitHub",
+        type=["xlsx"],
+        key="up_mercado",
+    )
 
-df_pts_j = raw_data["df_pts"]
-df_cap_j = raw_data["df_cap_pts"]
-df_ga_j = raw_data["df_ga"]
-df_pac_j = raw_data["df_pac"]
-league_summary = raw_data.get("league_summary", {"general_highlights": [], "by_manager": {}})
-summaries_by_round = raw_data.get("summaries_by_round", {})
-all_rounds = raw_data["played_cols"]
+df_cls, df_pts_j, df_cap_j, df_ga_j, df_pac_j = load_league_data(liga_source)
+current_round = int(df_cls["Jornadas"].max())
 
-if not all_rounds or df_pts_j.empty:
-    st.info("El archivo se cargó, pero no hay datos de jornadas registrados todavía.")
-    st.stop()
+df_resumen_m, df_gasto_dest, df_patrones_c, df_movs_m = (
+    load_market_data(mercado_source) if mercado_source is not None else (pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame())
+)
 
-# Clasificación completa de la temporada (para orden base, paleta y proyecciones)
-df_season = cached_compute_metrics(source_key, file_bytes, tuple(all_rounds))
-current_round = len(all_rounds)
-rem_rounds = max(0, TOTAL_ROUNDS - current_round)
-all_managers = df_season["Mánager"].tolist()
-color_map = build_manager_color_map(all_managers)
-
-# --- FILTROS EN SIDEBAR ---
-st.sidebar.header("🎛️ Filtros de análisis")
-
-if (
-    st.session_state.get("mgr_filter_source") != source_key
-    or "mgr_filter" not in st.session_state
-    or set(st.session_state["mgr_filter"]) - set(all_managers)
-):
-    st.session_state["mgr_filter"] = all_managers.copy()
-    st.session_state["mgr_filter_source"] = source_key
-
-b_all, b_none = st.sidebar.columns(2)
-if b_all.button("Todos", use_container_width=True):
-    st.session_state["mgr_filter"] = all_managers.copy()
-if b_none.button("Limpiar", use_container_width=True):
-    st.session_state["mgr_filter"] = []
-
+st.sidebar.header("Filtros de análisis")
 selected_managers = st.sidebar.multiselect(
-    "Mánagers",
-    options=all_managers,
-    key="mgr_filter",
+    "Seleccionar mánagers",
+    options=df_cls["Mánager"].tolist(),
+    default=df_cls["Mánager"].tolist(),
 )
 if not selected_managers:
-    st.sidebar.caption("Mostrando todos los mánagers por defecto.")
-    active_managers = all_managers
-else:
-    active_managers = selected_managers
+    selected_managers = df_cls["Mánager"].tolist()
 
-st.sidebar.divider()
-
-preset = st.sidebar.radio(
-    "Tramo rápido de jornadas",
-    options=["Todas", "Últimas 3J", "Últimas 5J", "Rango / Manual"],
-    horizontal=True,
-    index=0,
+all_rounds = df_pts_j.columns.tolist()
+selected_rounds = st.sidebar.multiselect(
+    "Jornadas a mostrar",
+    options=all_rounds,
+    default=all_rounds,
 )
+if not selected_rounds:
+    selected_rounds = all_rounds
 
-if preset == "Todas":
-    active_rounds = all_rounds
-elif preset == "Últimas 3J":
-    active_rounds = all_rounds[-3:]
-elif preset == "Últimas 5J":
-    active_rounds = all_rounds[-5:]
-else:
-    round_nums = [int(r[1:]) for r in all_rounds]
-    if len(round_nums) >= 2:
-        r_start, r_end = st.sidebar.slider(
-            "Rango de jornadas",
-            min_value=min(round_nums),
-            max_value=max(round_nums),
-            value=(min(round_nums), max(round_nums)),
-        )
-        range_rounds = [f"J{n}" for n in range(r_start, r_end + 1) if f"J{n}" in all_rounds]
-    else:
-        range_rounds = all_rounds
-
-    active_rounds = st.sidebar.multiselect(
-        "Ajuste fino de jornadas",
-        options=all_rounds,
-        default=range_rounds,
-    )
-    if not active_rounds:
-        active_rounds = range_rounds
-
-is_full_season = active_rounds == all_rounds
-round_range_label = (
-    f"J1–J{current_round}"
-    if is_full_season
-    else f"{active_rounds[0]}–{active_rounds[-1]} ({len(active_rounds)}J)"
-)
-st.sidebar.caption(f"Jornadas activas: **{', '.join(active_rounds)}**")
-
-df_active = (
-    df_season
-    if is_full_season
-    else cached_compute_metrics(source_key, file_bytes, tuple(active_rounds))
-)
-
-# --- RESUMEN SUPERIOR (KPIs DINÁMICOS AL TRAMO) ---
-scope_tag = "temporada" if is_full_season else "tramo"
-leader = df_active.iloc[0]
-top_ga = df_active.sort_values("G+A", ascending=False).iloc[0]
-most_consistent = df_active.sort_values("CV", ascending=True).iloc[0]
-hottest = df_season.sort_values("Últ. 3J", ascending=False).iloc[0]
+leader = df_cls.iloc[0]
+top_ga = df_cls.sort_values("G+A", ascending=False).iloc[0]
+most_consistent = df_cls.sort_values("CV", ascending=True).iloc[0]
+hottest = df_cls.sort_values("Últ. 3J", ascending=False).iloc[0]
 
 k1, k2, k3, k4, k5 = st.columns(5)
-k1.metric("Jornada actual", f"J{current_round} / J{TOTAL_ROUNDS}", f"{rem_rounds} restantes")
-k2.metric(f"Líder ({scope_tag})", leader["Mánager"], f"{leader['Puntos Totales']} pts")
+k1.metric("Jornada actual", f"J{current_round} / J17", f"{17 - current_round} restantes")
+k2.metric("Líder", leader["Mánager"], f"{leader['Puntos Totales']} pts")
 k3.metric("Mejor racha (3J)", hottest["Mánager"], f"{hottest['Últ. 3J']} media")
-k4.metric(f"Más regular ({scope_tag})", most_consistent["Mánager"], f"CV {most_consistent['CV']}")
-k5.metric(f"Top G+A ({scope_tag})", top_ga["Mánager"], f"{top_ga['G+A']} contribuciones")
+k4.metric("Más regular (CV)", most_consistent["Mánager"], f"CV {most_consistent['CV']}")
+k5.metric("Top G+A", top_ga["Mánager"], f"{top_ga['G+A']} contribuciones")
 
-# --- PESTAÑAS ---
-tab_vis, tab_evo, tab_reg, tab_proj, tab_mgr, tab_res = st.tabs(
+tab1, tab2, tab3, tab4, tab5 = st.tabs(
     [
-        "🏆 Visión General",
+        "🏆 Clasificación y Métricas",
         "📈 Evolución por Jornada",
-        "📊 Regularidad y Capitán",
         "🎯 Proyección J17",
         "🕵️ Ficha por Mánager",
-        "📝 Resumen de la Liga",
+        "💸 Mercado y Clausulazos",
     ]
 )
 
-# 1. VISIÓN GENERAL
-with tab_vis:
-    if not is_full_season:
-        st.info(f"Mostrando clasificación y estadísticas acumuladas del tramo filtrado: **{round_range_label}**.")
-
-    overview_cols = [
-        "Pos",
-        "Mánager",
-        "Puntos Totales",
-        "Dif. Líder",
-        "Media / J",
-        "Pos. Media",
-        "G+A",
-        "Goles",
-        "Asistencias",
-        "PaC",
-        "Máxima",
-        "Mínima",
-    ]
-    view_vis = df_active[df_active["Mánager"].isin(active_managers)][overview_cols]
-
-    st.dataframe(
-        view_vis,
-        use_container_width=True,
-        hide_index=True,
-        column_config={
-            "Puntos Totales": st.column_config.ProgressColumn(
-                "Puntos Totales",
-                min_value=0,
-                max_value=max(int(df_active["Puntos Totales"].max()), 1),
-                format="%d",
-            ),
-            "Media / J": st.column_config.NumberColumn("Media / J", format="%.1f"),
-            "Pos. Media": st.column_config.NumberColumn("Pos. Media", format="%.1f"),
-            "PaC": st.column_config.NumberColumn("PaC", help="Porterías a cero"),
-        },
-    )
+with tab1:
+    view_cls = df_cls[df_cls["Mánager"].isin(selected_managers)]
+    st.dataframe(view_cls, use_container_width=True, hide_index=True)
 
     c_left, c_right = st.columns(2)
     with c_left:
-        fig_bar = make_total_points_bar(view_vis, round_range_label, color_map)
+        fig_bar = px.bar(
+            view_cls.sort_values("Puntos Totales", ascending=True),
+            x="Puntos Totales",
+            y="Mánager",
+            orientation="h",
+            text="Puntos Totales",
+            color="Media / J",
+            color_continuous_scale="Tealgrn",
+            title=f"Puntos Totales Acumulados (J1–J{current_round})",
+        )
+        fig_bar.update_traces(textposition="outside")
+        fig_bar.update_layout(height=420, margin=dict(l=10, r=20, t=45, b=10))
         st.plotly_chart(fig_bar, use_container_width=True)
 
     with c_right:
-        fig_mm = make_dumbbell_range_chart(view_vis, round_range_label)
-        st.plotly_chart(fig_mm, use_container_width=True)
-
-# 2. EVOLUCIÓN POR JORNADA (SEGUIMIENTO)
-with tab_evo:
-    st.subheader("Seguimiento por jornada")
-    st.caption(f"Comparativa alineada de puntuación y clasificación acumulada en **{round_range_label}**.")
-
-    sub_pts = df_pts_j.loc[active_managers, active_rounds].copy().dropna(how="all")
-
-    if sub_pts.empty:
-        st.info("No hay datos de seguimiento para los filtros seleccionados.")
-    else:
-        fig_rank = make_cumulative_rank_chart(df_pts_j, active_managers, active_rounds, color_map)
-        st.plotly_chart(fig_rank, use_container_width=True)
-
-        fig_line = make_evolution_line_chart(sub_pts, active_rounds, color_map)
-        st.plotly_chart(fig_line, use_container_width=True)
-
-        fig_heat = make_points_heatmap(sub_pts)
-        st.plotly_chart(fig_heat, use_container_width=True)
-
-        with st.expander("Ver tabla numérica de seguimiento"):
-            num_cols = {col: st.column_config.NumberColumn(col, format="%d") for col in active_rounds}
-            st.dataframe(
-                sub_pts.reset_index().rename(columns={"index": "Mánager"}),
-                use_container_width=True,
-                hide_index=True,
-                column_config=num_cols,
-            )
-
-# 3. REGULARIDAD Y CAPITÁN
-with tab_reg:
-    if not is_full_season:
-        st.caption(f"Métricas de regularidad y aporte de capitán calculadas sobre **{round_range_label}**.")
-
-    view_deep = df_active[df_active["Mánager"].isin(active_managers)].copy()
-
-
-    col_title, col_help = st.columns([0.74, 0.26], vertical_alignment="center")
-    
-    with col_title:
-        st.subheader("#### 📐Consistencia y forma")
-    
-    with col_help:
-        with st.popover("ℹ️ Qué significa cada columna", width="stretch"):
-            st.markdown(
-                """
-                **Guía de métricas de Consistencia y Forma:**
-    
-                * **Media / J:** Promedio de puntos obtenidos por jornada disputada.
-                * **Mediana / J:** Valor central de tus puntuaciones; evita que una jornada excepcionalmente alta o baja distorsione tu rendimiento habitual.
-                * **DE (Desviación Estándar):** Mide cuánto se alejan tus puntos respecto a tu media. Cuanto más baja, más estable eres.
-                * **CV (Coeficiente de Variación):** Relación entre la desviación estándar y la media (`DE / Media`). Permite comparar la regularidad entre mánagers con distintas medias: **menor CV = mayor regularidad**.
-                * **Top 3 J:** Número de jornadas en las que terminaste entre los 3 mejores de la liga.
-                * **Victorias J:** Número de jornadas ganadas en primera posición.
-                * **Bonus Cap.:** Puntos netos extra aportados por la elección de capitán en el periodo seleccionado.
-                * **Forma (últimas J):** Media de puntos en el tramo reciente de jornadas para medir tu tendencia actual.
-                """
-            )
-    consistency_cols = [
-        "Pos",
-        "Mánager",
-        "Media / J",
-        "Mediana / J",
-        "DE",
-        "CV",
-        "Últ. 3J",
-        "Pos. Media",
-        "Victorias J",
-        "Top 3 J",
-        "Pts / (G+A)",
-    ]
-    st.dataframe(
-        view_deep[consistency_cols],
-        use_container_width=True,
-        hide_index=True,
-        column_config={
-            "Media / J": st.column_config.NumberColumn("Media / J", format="%.1f"),
-            "Mediana / J": st.column_config.NumberColumn("Mediana / J", format="%.1f"),
-            "DE": st.column_config.NumberColumn("DE", format="%.1f"),
-            "CV": st.column_config.NumberColumn("CV", format="%.2f"),
-            "Últ. 3J": st.column_config.NumberColumn("Últ. 3J", format="%.1f"),
-            "Pos. Media": st.column_config.NumberColumn("Pos. Media", format="%.1f"),
-            "Pts / (G+A)": st.column_config.NumberColumn("Pts / (G+A)", format="%.1f"),
-        },
-    )
-
-    st.markdown("#### ©️ Gestión de Capitán")
-    captain_cols = [
-        "Pos",
-        "Mánager",
-        "Pts Cap.",
-        "Bonus Cap.",
-        "Sin Cap.",
-        "% Aporte Cap.",
-        "Mult. Promedio",
-        "Veces x3",
-        "Veces x2",
-        "Veces x1,5",
-        "Cap. Top (≥5)",
-    ]
-    st.dataframe(
-        view_deep[captain_cols],
-        use_container_width=True,
-        hide_index=True,
-        column_config={
-            "% Aporte Cap.": st.column_config.NumberColumn("% Aporte Cap.", format="%.1f%%"),
-            "Mult. Promedio": st.column_config.NumberColumn("Mult. Promedio", format="%.2f"),
-        },
-    )
-
-    r_left, r_right = st.columns(2)
-    with r_left:
-        fig_scatter = make_regularity_quadrant_scatter(view_deep, color_map)
+        fig_scatter = px.scatter(
+            view_cls,
+            x="Media / J",
+            y="CV",
+            size="Top 3 J",
+            color="Mánager",
+            text="Mánager",
+            title="Regularidad vs. Rendimiento Medio (menor CV = más constante)",
+            labels={"CV": "Coeficiente de Variación (DE / Media)"},
+        )
+        fig_scatter.update_traces(textposition="top center")
+        fig_scatter.update_layout(height=420, showlegend=False, margin=dict(l=10, r=20, t=45, b=10))
         st.plotly_chart(fig_scatter, use_container_width=True)
 
-    with r_right:
-        fig_cap = make_captain_bonus_bar(view_deep, color_map)
-        st.plotly_chart(fig_cap, use_container_width=True)
+with tab2:
+    sub_pts = df_pts_j.loc[selected_managers, selected_rounds]
+    df_melt = sub_pts.reset_index().melt(
+        id_vars=sub_pts.index.name or "Mánager",
+        var_name="Jornada",
+        value_name="Puntos",
+    )
+    df_melt.rename(columns={sub_pts.index.name or "Mánager": "Mánager"}, inplace=True)
 
-# 4. PROYECCIÓN J17
-with tab_proj:
-    if rem_rounds == 0:
-        st.info(f"Se han completado las {TOTAL_ROUNDS} jornadas; las proyecciones coinciden con los puntos finales.")
-    elif not is_full_season:
-        st.caption(
-            "Las proyecciones a J17 parten siempre de los **puntos acumulados reales de toda la temporada** "
-            f"(J1–J{current_round})."
-        )
+    fig_line = px.line(
+        df_melt,
+        x="Jornada",
+        y="Puntos",
+        color="Mánager",
+        markers=True,
+        title="Puntuación por Jornada",
+    )
+    fig_line.update_layout(height=420, hovermode="x unified")
+    st.plotly_chart(fig_line, use_container_width=True)
 
-    view_proj = df_season[df_season["Mánager"].isin(active_managers)].copy()
-    leader_season_pts = int(df_season["Puntos Totales"].iloc[0]) if not df_season.empty else 0
+    fig_heat = px.imshow(
+        sub_pts,
+        text_auto=True,
+        aspect="auto",
+        color_continuous_scale="Blues",
+        title="Mapa de Calor de Puntos por Jornada",
+    )
+    fig_heat.update_layout(height=380)
+    st.plotly_chart(fig_heat, use_container_width=True)
 
-    fig_proj = make_projection_chart(view_proj, leader_season_pts, TOTAL_ROUNDS)
+with tab3:
+    view_proj = df_cls[df_cls["Mánager"].isin(selected_managers)].copy()
+    proj_long = view_proj.melt(
+        id_vars=["Mánager"],
+        value_vars=["Puntos Totales", "Proy. Media J17", "Proy. Forma J17"],
+        var_name="Escenario",
+        value_name="Puntos",
+    )
+    fig_proj = px.bar(
+        proj_long,
+        x="Mánager",
+        y="Puntos",
+        color="Escenario",
+        barmode="group",
+        text_auto=True,
+        title="Puntos Actuales vs. Proyección a J17 (Media vs. Últimas 3 Jornadas)",
+    )
+    fig_proj.update_layout(height=450, xaxis_tickangle=-25)
     st.plotly_chart(fig_proj, use_container_width=True)
 
     st.dataframe(
-        view_proj[
-            [
-                "Pos",
-                "Mánager",
-                "Puntos Totales",
-                "Media / J",
-                "Últ. 3J",
-                "Proy. Media J17",
-                "Proy. Forma J17",
-                "Dif. Proy. (Forma - Media)",
-            ]
-        ],
+        view_proj[["Pos", "Mánager", "Puntos Totales", "Media / J", "Últ. 3J", "Proy. Media J17", "Proy. Forma J17"]],
         use_container_width=True,
         hide_index=True,
-        column_config={
-            "Media / J": st.column_config.NumberColumn("Media / J", format="%.1f"),
-            "Últ. 3J": st.column_config.NumberColumn("Últ. 3J", format="%.1f"),
-            "Dif. Proy. (Forma - Media)": st.column_config.NumberColumn(
-                "Tendencia (Forma - Media)",
-                format="%+d pts",
-                help="Diferencia de puntos proyectados entre mantener el ritmo de las últimas 3J frente a la media global.",
-            ),
-        },
     )
 
-# 5. FICHA POR MÁNAGER
-with tab_mgr:
-    chosen = st.selectbox("Elige un mánager", options=all_managers)
-    row = df_season[df_season["Mánager"] == chosen].iloc[0]
-    chosen_norm = norm_key(chosen)
-
-    diag = build_manager_diagnostic(row, df_season)
-    d1, d2 = st.columns(2)
-    with d1:
-        st.success(f"**Fortaleza principal:** {diag['fortaleza']}")
-    with d2:
-        st.warning(f"**Punto de atención:** {diag['atencion']}")
-
-    # Leer ficha editorial desde la hoja 'Resumen' (prioritario) o 'Mánagers' (legacy)
-    mgr_res_map = {norm_key(k): v for k, v in league_summary.get("by_manager", {}).items()}
-    res_entry = mgr_res_map.get(chosen_norm)
-
-    if res_entry and (res_entry.get("evolucion") or res_entry.get("curiosidad")):
-        st.markdown(f"### 🗞️ Crónica y Perfil — {chosen}")
-        with st.container(border=True):
-            if res_entry.get("evolucion"):
-                st.markdown(f"**Evolución:** {res_entry['evolucion']}")
-            if res_entry.get("curiosidad"):
-                st.info(f"💡 **Estadística curiosa:** {res_entry['curiosidad']}")
-    elif summaries_by_round:
-        ordered_summary_rounds = sorted(
-            [
-                rk
-                for rk, m_map in summaries_by_round.items()
-                if any(norm_key(k) == chosen_norm and v.strip() for k, v in m_map.items())
-            ],
-            key=lambda x: int(round_num_str(x)) if round_num_str(x).isdigit() else 0,
-        )
-        if ordered_summary_rounds:
-            last_rk = ordered_summary_rounds[-1]
-            last_map = {norm_key(k): v for k, v in summaries_by_round[last_rk].items()}
-            raw_last = last_map.get(chosen_norm, "")
-            clean_last = clean_lead_name(chosen, raw_last)
-            main_last, fact_last = split_summary_and_fact(clean_last)
-            st.markdown(f"### 🗞️ Resumen — {chosen} (JORNADA {round_num_str(last_rk)})")
-            with st.container(border=True):
-                st.markdown(main_last)
-                if fact_last:
-                    st.caption(f"💡 *Dato curioso:* {fact_last}")
-    else:
-        st.caption(f"No hay crónica en la hoja 'Resumen' del Excel para **{chosen}**.")
+with tab4:
+    chosen = st.selectbox("Elige un mánager", options=df_cls["Mánager"].tolist())
+    row = df_cls[df_cls["Mánager"] == chosen].iloc[0]
 
     m1, m2, m3, m4, m5, m6 = st.columns(6)
     m1.metric("Puesto", f"#{int(row['Pos'])}")
@@ -492,81 +371,151 @@ with tab_mgr:
     m5.metric("G+A / PaC", f"{int(row['G+A'])} / {int(row['PaC'])}")
     m6.metric("Pos. Media / Top 3", f"{row['Pos. Media']} / {int(row['Top 3 J'])}")
 
-    fig_m, fig_c, fig_o = make_manager_mini_bars(
-        chosen=chosen,
-        active_rounds=active_rounds,
-        df_pts=df_pts_j,
-        df_cap_pts=df_cap_j,
-        df_ga=df_ga_j,
-        df_pac=df_pac_j,
-        manager_color=color_map.get(chosen, "#2563EB"),
-    )
     r_cols = st.columns(3)
     with r_cols[0]:
+        s_pts = pd.Series(df_pts_j.loc[chosen, selected_rounds], name="Puntos")
+        fig_m = px.bar(s_pts, x=s_pts.index, y="Puntos", text_auto=True, title=f"Puntos por jornada — {chosen}")
+        fig_m.update_layout(height=300, showlegend=False)
         st.plotly_chart(fig_m, use_container_width=True)
+
     with r_cols[1]:
+        s_cap = pd.Series(df_cap_j.loc[chosen, selected_rounds], name="Capitán")
+        fig_c = px.bar(s_cap, x=s_cap.index, y="Capitán", text_auto=True, title=f"Puntos capitán — {chosen}", color_discrete_sequence=["#0F766E"])
+        fig_c.update_layout(height=300, showlegend=False)
         st.plotly_chart(fig_c, use_container_width=True)
+
     with r_cols[2]:
+        df_of = pd.DataFrame({
+            "G+A": df_ga_j.loc[chosen, selected_rounds],
+            "PaC": df_pac_j.loc[chosen, selected_rounds],
+        })
+        fig_o = px.bar(df_of, x=df_of.index, y=["G+A", "PaC"], barmode="group", title=f"Ofensiva (G+A) y PaC — {chosen}")
+        fig_o.update_layout(height=300)
         st.plotly_chart(fig_o, use_container_width=True)
 
-# 6. RESUMEN DE LA LIGA (HOJA 'RESUMEN')
-with tab_res:
-    st.subheader("Radiografía general y análisis por mánager")
-    st.caption("Lectura estructurada desde la hoja **Resumen** del Excel.")
+with tab5:
+    st.subheader("💸 Registro de Compras, Ventas y Clausulazos")
 
-    general_highlights = league_summary.get("general_highlights", [])
-    by_manager_summary = league_summary.get("by_manager", {})
-    by_manager_norm = {norm_key(k): v for k, v in by_manager_summary.items()}
+    if df_resumen_m.empty and df_movs_m.empty:
+        st.info(
+            f"Sube o añade `{MERCADO_EXCEL_FILENAME}` al repositorio de GitHub para ver "
+            "el desglose de propensión de compra, clausulazos y patrones entre mánagers."
+        )
+    else:
+        total_ops = len(df_movs_m) if not df_movs_m.empty else 0
+        df_claus_all = df_movs_m[df_movs_m["tipo"] == "CLAUSULAZO"] if (not df_movs_m.empty and "tipo" in df_movs_m.columns) else pd.DataFrame()
+        total_claus_eur = int(df_claus_all["importe"].sum()) if not df_claus_all.empty else 0
+        top_gasto = df_resumen_m.sort_values("Gasto_Total_EUR", ascending=False).iloc[0] if not df_resumen_m.empty else None
+        top_patron = df_patrones_c.iloc[0] if not df_patrones_c.empty else None
 
-    if general_highlights:
-        st.markdown("#### 📌 Claves de la temporada")
-        hl_cols = st.columns(min(len(general_highlights), 3))
-        for idx, hl in enumerate(general_highlights):
-            with hl_cols[idx % len(hl_cols)]:
-                with st.container(border=True):
-                    st.markdown(f"**{hl['title']}**")
-                    st.markdown(hl["detail"])
+        mk1, mk2, mk3, mk4 = st.columns(4)
+        mk1.metric("Movimientos registrados", f"{total_ops}")
+        mk2.metric("Clausulazos totales", f"{len(df_claus_all)}", formato_eur(total_claus_eur))
+        mk3.metric(
+            "Mayor inversión",
+            top_gasto["Manager"] if top_gasto is not None else "—",
+            formato_eur(top_gasto["Gasto_Total_EUR"]) if top_gasto is not None else "0 €",
+        )
+        mk4.metric(
+            "Dúo clausulador top",
+            f"{top_patron['comprador']} ➔ {top_patron['vendedor']}" if top_patron is not None else "—",
+            f"{int(top_patron['Veces_Clausulado'])} veces" if top_patron is not None else "0 veces",
+        )
+
+        if not df_resumen_m.empty:
+            st.markdown("### 📊 Propensión de Compra, Ventas y Clausulazos por Mánager")
+            res_view = df_resumen_m.copy()
+            if "Manager" in res_view.columns:
+                res_filtered = res_view[res_view["Manager"].isin(selected_managers)].copy()
+                if not res_filtered.empty:
+                    res_view = res_filtered
+
+            res_display = res_view.copy()
+            cols_eur = [c for c in res_display.columns if c.endswith("_EUR")]
+            for c in cols_eur:
+                res_display[c] = res_display[c].apply(formato_eur)
+
+            st.dataframe(res_display, use_container_width=True, hide_index=True)
+
+            if {"Manager", "Gasto_Liga_EUR", "Gasto_Managers_EUR"}.issubset(res_view.columns):
+                fig_gasto_origen = px.bar(
+                    res_view,
+                    x="Manager",
+                    y=["Gasto_Liga_EUR", "Gasto_Managers_EUR"],
+                    barmode="stack",
+                    title="Gasto por Origen: Fantasy MARCA (Liga) vs. Otros Mánagers",
+                    labels={"value": "Importe (€)", "variable": "Origen"},
+                )
+                fig_gasto_origen.update_layout(height=380, xaxis_tickangle=-20)
+                st.plotly_chart(fig_gasto_origen, use_container_width=True)
+
         st.divider()
 
-    if not by_manager_summary:
-        st.info("No se encontraron fichas de mánagers en la hoja 'Resumen' del Excel.")
-    else:
-        f_col1, f_col2 = st.columns([3, 1])
-        with f_col1:
-            search_q = st.text_input(
-                "Buscar por mánager, evolución o estadística curiosa",
-                placeholder="Ej. Donqui, remontada, x3, porterías a cero...",
-            ).strip().casefold()
-        with f_col2:
-            st.write("")
-            st.write("")
-            show_facts = st.toggle("Mostrar estadística curiosa", value=True)
+        col_m_left, col_m_right = st.columns(2)
 
-        cards_to_show: list[tuple[str, dict[str, str], pd.Series]] = []
-        for m_name in all_managers:
-            if m_name not in active_managers:
-                continue
-            entry = by_manager_summary.get(m_name) or by_manager_norm.get(norm_key(m_name))
-            if not entry:
-                continue
-            full_blob = f"{m_name} {entry.get('evolucion', '')} {entry.get('curiosidad', '')}".casefold()
-            if search_q and search_q not in full_blob:
-                continue
-            m_row = df_season[df_season["Mánager"] == m_name].iloc[0]
-            cards_to_show.append((m_name, entry, m_row))
+        with col_m_left:
+            st.markdown("### 🔥 Patrones de Clausulazos")
+            if not df_patrones_c.empty:
+                pat_view = df_patrones_c.copy()
+                if "comprador" in pat_view.columns:
+                    pat_sub = pat_view[pat_view["comprador"].isin(selected_managers)].copy()
+                    if not pat_sub.empty:
+                        pat_view = pat_sub
+                pat_disp = pat_view.copy()
+                for c in ["Total_Pagado_EUR", "Media_Clausula_EUR"]:
+                    if c in pat_disp.columns:
+                        pat_disp[c] = pat_disp[c].apply(formato_eur)
+                st.dataframe(pat_disp, use_container_width=True, hide_index=True)
+            else:
+                st.info("No hay clausulazos registrados en el archivo actual.")
 
-        if not cards_to_show:
-            st.info("No hay análisis que coincidan con el filtro aplicado.")
-        else:
-            st.caption(f"Mostrando **{len(cards_to_show)}** mánagers ordenados por clasificación general.")
-            grid_cols = st.columns(2)
-            for idx, (m_name, entry, m_row) in enumerate(cards_to_show):
-                pos_num = int(m_row["Pos"])
-                pts_num = int(m_row["Puntos Totales"])
-                with grid_cols[idx % 2]:
-                    with st.container(border=True):
-                        st.markdown(f"#### #{pos_num} {m_name} · `{pts_num} pts`")
-                        if entry.get("evolucion"):
-                            st.markdown(f"**Evolución:** {entry['evolucion']}")
-                        if show_facts and entry.get("curiosidad"):
-                            st.caption(f"💡 **Estadística curiosa:** {entry['curiosidad']}")
+        with col_m_right:
+            st.markdown("### 🗺️ Gasto Hacia Cada Destino")
+            if not df_gasto_dest.empty:
+                gasto_sub = df_gasto_dest.loc[df_gasto_dest.index.isin(selected_managers)]
+                if gasto_sub.empty:
+                    gasto_sub = df_gasto_dest
+                fig_dest = px.imshow(
+                    gasto_sub,
+                    text_auto=True,
+                    aspect="auto",
+                    color_continuous_scale="YlOrRd",
+                    title="Matriz de Inversión (Comprador ➔ Vendedor / Liga)",
+                )
+                fig_dest.update_layout(height=420)
+                st.plotly_chart(fig_dest, use_container_width=True)
+            else:
+                st.info("No hay matriz de gasto hacia destino disponible.")
+
+        if not df_movs_m.empty:
+            st.divider()
+            st.markdown("### 📋 Histórico de Movimientos")
+            f1, f2, f3 = st.columns(3)
+            tipos_disp = sorted(df_movs_m["tipo"].dropna().unique().tolist()) if "tipo" in df_movs_m.columns else []
+            with f1:
+                tipos_sel = st.multiselect("Filtrar por tipo", options=tipos_disp, default=tipos_disp)
+            with f2:
+                texto_busqueda = st.text_input("Buscar jugador o mánager", placeholder="Ej. Adeyemi, Donqui...")
+            with f3:
+                solo_managers_sel = st.checkbox("Limitar a mánagers filtrados en barra lateral", value=False)
+
+            movs_filt = df_movs_m.copy()
+            if tipos_sel and "tipo" in movs_filt.columns:
+                movs_filt = movs_filt[movs_filt["tipo"].isin(tipos_sel)]
+            if solo_managers_sel:
+                movs_filt = movs_filt[
+                    movs_filt["comprador"].isin(selected_managers) | movs_filt["vendedor"].isin(selected_managers)
+                ]
+            if texto_busqueda.strip():
+                q = texto_busqueda.strip().lower()
+                mask = pd.Series(False, index=movs_filt.index)
+                for col in ["jugador", "vendedor", "comprador", "tipo"]:
+                    if col in movs_filt.columns:
+                        mask = mask | movs_filt[col].astype(str).str.lower().str.contains(q, na=False)
+                movs_filt = movs_filt[mask]
+
+            movs_disp = movs_filt.copy()
+            if "importe" in movs_disp.columns:
+                movs_disp["importe_eur"] = movs_disp["importe"].apply(formato_eur)
+
+            st.dataframe(movs_disp, use_container_width=True, hide_index=True)
