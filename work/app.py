@@ -62,8 +62,11 @@ def load_league_data(source):
     managers = []
     pts_matrix = {}
     cap_matrix = {}
+    cap_base_matrix = {}
+    cap_mult_matrix = {}
     ga_matrix = {}
     pac_matrix = {}
+    rank_matrix = {}
 
     for idx in range(10):
         name = str(df_orig.iloc[5 + idx, 0]).strip()
@@ -105,6 +108,16 @@ def load_league_data(source):
         cap_pts = sum(cap_round_pts)
         net_bonus = cap_pts - sum(cap_b)
         no_cap = tot - net_bonus
+        aporte_cap_pct = round((cap_pts / tot) * 100, 1) if tot else 0.0
+
+        veces_x3 = sum(1 for m in mult if m == 3.0)
+        veces_x2 = sum(1 for m in mult if m == 2.0)
+        veces_x15 = sum(1 for m in mult if m == 1.5)
+        mult_promedio = round(float(np.mean(mult)), 2) if n_j else 0.0
+        efectividad_cap = round(cap_pts / n_j, 1) if n_j else 0.0
+        capitanes_top = sum(1 for b in cap_b if b >= 5.0)
+        max_cap_j = int(max(cap_round_pts)) if cap_round_pts else 0
+        min_cap_j = int(min(cap_round_pts)) if cap_round_pts else 0
 
         avg = np.mean(played_pts) if n_j else 0.0
         med = np.median(played_pts) if n_j else 0.0
@@ -113,7 +126,6 @@ def load_league_data(source):
         last3 = np.mean(played_pts[-3:]) if n_j >= 3 else avg
         last5 = np.mean(played_pts[-5:]) if n_j >= 5 else avg
 
-        # Tendencia últimas 3 jornadas: pendiente lineal (pts/jornada) + diferencia entre última y antepenúltima
         if n_j >= 3:
             pendiente_3j = float(np.polyfit([1, 2, 3], played_pts[-3:], 1)[0])
         elif n_j == 2:
@@ -144,11 +156,23 @@ def load_league_data(source):
                 "Últimas 3 Jornadas": round(last3, 1),
                 "Últimas 5 Jornadas": round(last5, 1),
                 "Tendencia Últ. 3J": round(pendiente_3j, 1),
-                "Bonus Cap.": int(net_bonus),
-                "Sin Cap.": int(no_cap),
+                "Puntos Capitán": int(cap_pts),
+                "Base Capitán": int(sum(cap_b)),
+                "Bonus Neto Cap.": int(net_bonus),
+                "% Aporte Cap.": aporte_cap_pct,
+                "Efectividad Cap. (Pts/J)": efectividad_cap,
+                "Mult. Promedio": mult_promedio,
+                "Veces x3": veces_x3,
+                "Veces x2": veces_x2,
+                "Veces x1,5": veces_x15,
+                "Capitanes Top (≥5 base)": capitanes_top,
+                "Máx. Cap. J": max_cap_j,
+                "Mín. Cap. J": min_cap_j,
+                "Puntos Sin Cap.": int(no_cap),
                 "Goles": int(sum(goals)),
                 "Asistencias": int(sum(assists)),
                 "G+A": ga_tot,
+                "Pts / (G+A)": round(tot / ga_tot, 1) if ga_tot else 0.0,
                 "PaC": int(sum(pac)),
                 "Pos. Media": round(np.mean(ranks), 1) if ranks else 0.0,
                 "Victorias J": sum(1 for r in ranks if r == 1),
@@ -162,8 +186,11 @@ def load_league_data(source):
 
         pts_matrix[name] = dict(zip(round_labels, [int(x) for x in played_pts]))
         cap_matrix[name] = dict(zip(round_labels, cap_round_pts))
+        cap_base_matrix[name] = dict(zip(round_labels, [int(b) for b in cap_b]))
+        cap_mult_matrix[name] = dict(zip(round_labels, mult))
         ga_matrix[name] = dict(zip(round_labels, [int(g + a) for g, a in zip(goals, assists)]))
         pac_matrix[name] = dict(zip(round_labels, [int(p) for p in pac]))
+        rank_matrix[name] = dict(zip(round_labels, ranks))
 
     df_cls = (
         pd.DataFrame(managers)
@@ -174,11 +201,25 @@ def load_league_data(source):
     leader_pts = df_cls["Puntos Totales"].iloc[0]
     df_cls.insert(2, "Diferencia del Líder", df_cls["Puntos Totales"] - leader_pts)
 
-    df_pts_j = pd.DataFrame.from_dict(pts_matrix, orient="index").reindex(df_cls["Mánager"])
-    df_cap_j = pd.DataFrame.from_dict(cap_matrix, orient="index").reindex(df_cls["Mánager"])
-    df_ga_j = pd.DataFrame.from_dict(ga_matrix, orient="index").reindex(df_cls["Mánager"])
-    df_pac_j = pd.DataFrame.from_dict(pac_matrix, orient="index").reindex(df_cls["Mánager"])
-    return df_cls, df_pts_j, df_cap_j, df_ga_j, df_pac_j
+    orden = df_cls["Mánager"]
+    df_pts_j = pd.DataFrame.from_dict(pts_matrix, orient="index").reindex(orden)
+    df_cap_j = pd.DataFrame.from_dict(cap_matrix, orient="index").reindex(orden)
+    df_cap_base_j = pd.DataFrame.from_dict(cap_base_matrix, orient="index").reindex(orden)
+    df_cap_mult_j = pd.DataFrame.from_dict(cap_mult_matrix, orient="index").reindex(orden)
+    df_ga_j = pd.DataFrame.from_dict(ga_matrix, orient="index").reindex(orden)
+    df_pac_j = pd.DataFrame.from_dict(pac_matrix, orient="index").reindex(orden)
+    df_rank_j = pd.DataFrame.from_dict(rank_matrix, orient="index").reindex(orden)
+
+    return (
+        df_cls,
+        df_pts_j,
+        df_cap_j,
+        df_cap_base_j,
+        df_cap_mult_j,
+        df_ga_j,
+        df_pac_j,
+        df_rank_j,
+    )
 
 
 @st.cache_data(ttl=60)
@@ -197,7 +238,13 @@ def load_market_data(source):
     return df_resumen, df_gasto_dest, df_patrones, df_movs
 
 
-def generar_perfil_y_curiosidad(row: pd.Series, df_cls: pd.DataFrame, df_pts_j: pd.DataFrame, df_resumen_m: pd.DataFrame, df_movs_m: pd.DataFrame) -> tuple[str, str]:
+def generar_perfil_y_curiosidad(
+    row: pd.Series,
+    df_cls: pd.DataFrame,
+    df_pts_j: pd.DataFrame,
+    df_resumen_m: pd.DataFrame,
+    df_movs_m: pd.DataFrame,
+) -> tuple[str, str]:
     """Construye automáticamente el resumen del transcurso de la liga y un dato curioso del mánager."""
     nombre = row["Mánager"]
     pos = int(row["Posición"])
@@ -211,15 +258,13 @@ def generar_perfil_y_curiosidad(row: pd.Series, df_cls: pd.DataFrame, df_pts_j: 
     pac = int(row["PaC"])
     victorias = int(row["Victorias J"])
     top3 = int(row["Top 3 J"])
-    bonus_cap = int(row["Bonus Cap."])
+    bonus_cap = int(row["Bonus Neto Cap."])
 
-    # Estado competitivo
     if pos == 1:
         situacion = f"lidera la clasificación con {pts} puntos"
     else:
         situacion = f"ocupa la {pos}ª posición con {pts} puntos ({dif} respecto al líder)"
 
-    # Momento de forma
     if tend >= 5:
         racha = f"llega en plena escalada (+{tend} pts/jornada en las últimas 3J, con una media reciente de {last3})"
     elif tend <= -5:
@@ -234,7 +279,6 @@ def generar_perfil_y_curiosidad(row: pd.Series, df_cls: pd.DataFrame, df_pts_j: 
         f"con un impacto neto de **{bonus_cap:+d} puntos** gracias a la elección de capitán."
     )
 
-    # Datos curiosos (combinando rendimiento y mercado si está disponible)
     curiosidades = []
 
     if nombre == df_cls.sort_values("CV", ascending=True).iloc[0]["Mánager"]:
@@ -242,7 +286,7 @@ def generar_perfil_y_curiosidad(row: pd.Series, df_cls: pd.DataFrame, df_pts_j: 
     elif nombre == df_cls.sort_values("CV", ascending=False).iloc[0]["Mánager"]:
         curiosidades.append(f"Es el perfil más imprevisible del campeonato (CV de {row['CV']}): alterna picos de {int(row['Máxima'])} pts con mínimos de {int(row['Mínima'])} pts.")
 
-    if nombre == df_cls.sort_values("Bonus Cap.", ascending=False).iloc[0]["Mánager"]:
+    if nombre == df_cls.sort_values("Bonus Neto Cap.", ascending=False).iloc[0]["Mánager"]:
         curiosidades.append(f"Nadie exprime mejor el brazalete que él: lidera la liga en bonus neto de capitán con +{bonus_cap} puntos.")
 
     if nombre == df_cls.sort_values("G+A", ascending=False).iloc[0]["Mánager"]:
@@ -315,7 +359,16 @@ else:
         key="up_mercado",
     )
 
-df_cls, df_pts_j, df_cap_j, df_ga_j, df_pac_j = load_league_data(liga_source)
+(
+    df_cls,
+    df_pts_j,
+    df_cap_j,
+    df_cap_base_j,
+    df_cap_mult_j,
+    df_ga_j,
+    df_pac_j,
+    df_rank_j,
+) = load_league_data(liga_source)
 current_round = int(df_cls["Jornadas"].max())
 
 df_resumen_m, df_gasto_dest, df_patrones_c, df_movs_m = (
@@ -354,13 +407,14 @@ k3.metric("Mejor racha (3J)", hottest["Mánager"], f"{hottest['Últimas 3 Jornad
 k4.metric("Más regular (CV)", most_consistent["Mánager"], f"CV {most_consistent['CV']}")
 k5.metric("Top G+A", top_ga["Mánager"], f"{top_ga['G+A']} contribuciones")
 
-tab1, tab2, tab3, tab4, tab5 = st.tabs(
+tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(
     [
         "🏆 Clasificación y Métricas",
         "📈 Evolución por Jornada",
         "🎯 Proyección",
         "🕵️ Ficha por Mánager",
         "💸 Mercado y Clausulazos",
+        "©️ Capitanes y Métricas Extra",
     ]
 )
 
@@ -556,7 +610,6 @@ with tab5:
             if not res_filt.empty:
                 res_base = res_filt
 
-        # Tabla limpia con exactamente lo pedido: gasto, ingreso, diferencia, tipo de manager, gasto en liga y en managers
         tabla_mercado = pd.DataFrame(
             {
                 "Mánager": res_base["Manager"],
@@ -600,7 +653,6 @@ with tab5:
 
         if not df_gasto_dest.empty:
             todos_los_managers = df_resumen_m["Manager"].tolist()
-            # Excluimos 'Fantasy MARCA' de las columnas para mostrar la matriz completa 10x10 entre todos los mánagers
             cols_managers = [m for m in todos_los_managers if m in df_gasto_dest.columns]
             matriz_completa = df_gasto_dest.reindex(index=todos_los_managers, columns=cols_managers, fill_value=0)
 
@@ -614,3 +666,142 @@ with tab5:
             )
             fig_matriz.update_layout(height=480)
             st.plotly_chart(fig_matriz, use_container_width=True)
+
+# ---------------------------------------------------------------------------
+# MENÚ 6: CAPITANES Y MÉTRICAS EXTRA DEL EXCEL
+# ---------------------------------------------------------------------------
+with tab6:
+    view_cap = df_cls[df_cls["Mánager"].isin(selected_managers)].copy()
+
+    # KPIs destacados de capitanía y regularidad
+    best_cap = view_cap.sort_values("Puntos Capitán", ascending=False).iloc[0]
+    best_bonus = view_cap.sort_values("Bonus Neto Cap.", ascending=False).iloc[0]
+    best_aporte = view_cap.sort_values("% Aporte Cap.", ascending=False).iloc[0]
+    best_eff_ga = view_cap.sort_values("Pts / (G+A)", ascending=False).iloc[0]
+
+    ck1, ck2, ck3, ck4 = st.columns(4)
+    ck1.metric("Rey del Brazalete", best_cap["Mánager"], f"{int(best_cap['Puntos Capitán'])} pts capitán")
+    ck2.metric("Mayor Bonus Neto Cap.", best_bonus["Mánager"], f"+{int(best_bonus['Bonus Neto Cap.'])} pts extra")
+    ck3.metric("Mayor % Aporte Capitán", best_aporte["Mánager"], f"{best_aporte['% Aporte Cap.']}% de sus pts")
+    ck4.metric("Mayor Pts / (G+A)", best_eff_ga["Mánager"], f"{best_eff_ga['Pts / (G+A)']} pts por G+A")
+
+    st.subheader("©️ Rendimiento de Capitanes y Multiplicadores (Hoja Capitanes)")
+    cols_capitanes = [
+        "Posición",
+        "Mánager",
+        "Puntos Capitán",
+        "Base Capitán",
+        "Bonus Neto Cap.",
+        "% Aporte Cap.",
+        "Efectividad Cap. (Pts/J)",
+        "Mult. Promedio",
+        "Veces x3",
+        "Veces x2",
+        "Veces x1,5",
+        "Capitanes Top (≥5 base)",
+        "Puntos Sin Cap.",
+    ]
+    st.dataframe(
+        view_cap.sort_values("Puntos Capitán", ascending=False)[cols_capitanes],
+        use_container_width=True,
+        hide_index=True,
+    )
+
+    cap_c1, cap_c2 = st.columns(2)
+    with cap_c1:
+        fig_cap_stack = px.bar(
+            view_cap.sort_values("Puntos Totales", ascending=False),
+            x="Mánager",
+            y=["Puntos Sin Cap.", "Bonus Neto Cap."],
+            barmode="stack",
+            text_auto=True,
+            title="Descomposición de Puntos: Base sin Capitán + Bonus Neto Capitán",
+            labels={"value": "Puntos", "variable": "Componente"},
+        )
+        fig_cap_stack.update_layout(height=400, xaxis_tickangle=-25)
+        st.plotly_chart(fig_cap_stack, use_container_width=True)
+
+    with cap_c2:
+        fig_mult = px.bar(
+            view_cap.sort_values("Mult. Promedio", ascending=False),
+            x="Mánager",
+            y=["Veces x3", "Veces x2", "Veces x1,5"],
+            barmode="stack",
+            text_auto=True,
+            title="Frecuencia de Multiplicadores Obtenidos (x3 / x2 / x1,5)",
+            labels={"value": "Jornadas", "variable": "Multiplicador"},
+            color_discrete_map={"Veces x3": "#0F766E", "Veces x2": "#3B82F6", "Veces x1,5": "#F59E0B"},
+        )
+        fig_mult.update_layout(height=400, xaxis_tickangle=-25)
+        st.plotly_chart(fig_mult, use_container_width=True)
+
+    cap_h1, cap_h2 = st.columns(2)
+    with cap_h1:
+        sub_cap = df_cap_j.loc[selected_managers, selected_rounds]
+        fig_heat_cap = px.imshow(
+            sub_cap,
+            text_auto=True,
+            aspect="auto",
+            color_continuous_scale="Tealgrn",
+            title="Puntos Totales del Capitán por Jornada (Base × Multiplicador)",
+        )
+        fig_heat_cap.update_layout(height=360)
+        st.plotly_chart(fig_heat_cap, use_container_width=True)
+
+    with cap_h2:
+        sub_mult = df_cap_mult_j.loc[selected_managers, selected_rounds]
+        fig_heat_mult = px.imshow(
+            sub_mult,
+            text_auto=True,
+            aspect="auto",
+            color_continuous_scale="Amber",
+            title="Multiplicador de Capitán por Jornada (x3 / x2 / x1,5)",
+        )
+        fig_heat_mult.update_layout(height=360)
+        st.plotly_chart(fig_heat_mult, use_container_width=True)
+
+    st.divider()
+    st.subheader("📐 Métricas Competitivas Avanzadas (Hoja Métricas y Proyección)")
+    cols_metricas_extra = [
+        "Posición",
+        "Mánager",
+        "Puntos Totales",
+        "Promedio / Jornada",
+        "Mediana / J",
+        "DE",
+        "CV",
+        "Mínima",
+        "Máxima",
+        "G+A",
+        "Pts / (G+A)",
+        "Pos. Media",
+        "Victorias J",
+        "Top 3 J",
+    ]
+    st.dataframe(view_cap[cols_metricas_extra], use_container_width=True, hide_index=True)
+
+    ext_c1, ext_c2 = st.columns(2)
+    with ext_c1:
+        fig_podios = px.bar(
+            view_cap.sort_values(["Victorias J", "Top 3 J"], ascending=False),
+            x="Mánager",
+            y=["Victorias J", "Top 3 J"],
+            barmode="group",
+            text_auto=True,
+            title="Victorias de Jornada (1.º) y Presencias en Top 3",
+            labels={"value": "Jornadas", "variable": "Logro"},
+        )
+        fig_podios.update_layout(height=380, xaxis_tickangle=-25)
+        st.plotly_chart(fig_podios, use_container_width=True)
+
+    with ext_c2:
+        sub_rank = df_rank_j.loc[selected_managers, selected_rounds]
+        fig_heat_rank = px.imshow(
+            sub_rank,
+            text_auto=True,
+            aspect="auto",
+            color_continuous_scale="RdYlGn_r",
+            title="Puesto en Cada Jornada (1 = Mejor puntuación, 10 = Peor)",
+        )
+        fig_heat_rank.update_layout(height=380)
+        st.plotly_chart(fig_heat_rank, use_container_width=True)
