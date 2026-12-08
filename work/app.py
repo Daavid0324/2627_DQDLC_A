@@ -57,11 +57,20 @@ def formato_eur(valor) -> str:
 
 
 MANAGER_ALIASES = {
-    "Bep Mascaró": "Bep",
-    "Alejandretee.16z": "Alejandrete",
-    "Daavid0324": "David",
-    "Xdecano89": "Xdecano",
-    "jmsaenzrueda": "Jmsaenzrueda",
+    "bep mascaro": "Bep Mascaró",
+    "bep": "Bep Mascaró",
+    "alejandretee.16z": "Alejandretee.16z",
+    "alejandrete": "Alejandretee.16z",
+    "david": "Daavid0324",
+    "daavid0324": "Daavid0324",
+    "xdecano": "Xdecano89",
+    "xdecano89": "Xdecano89",
+    "jmsaenzrueda": "jmsaenzrueda",
+    "donqui": "Donqui",
+    "xoseliki": "Xoseliki",
+    "fanaka": "Fanaka",
+    "juanjo": "Juanjo",
+    "kikeslot": "Kikeslot",
 }
 
 
@@ -101,8 +110,8 @@ def obtener_principales_socios(
     gasto_norm = df_gasto.copy()
     gasto_norm.index = [normalizar_manager(idx, display_by_key) for idx in gasto_norm.index]
     gasto_norm.columns = [normalizar_manager(col, display_by_key) for col in gasto_norm.columns]
-    gasto_norm = gasto_norm.groupby(level=0, axis=0).sum().groupby(level=0, axis=1).sum()
     gasto_num = gasto_norm.apply(pd.to_numeric, errors="coerce").fillna(0.0)
+    gasto_num = gasto_num.groupby(level=0).sum().T.groupby(level=0).sum().T
 
     mgr_canon = normalizar_manager(manager, display_by_key)
     managers_cols = [c for c in gasto_num.columns if _norm_manager_key(c) != "fantasy marca"]
@@ -141,7 +150,7 @@ def load_league_data(source):
     rank_matrix = {}
 
     for idx in range(10):
-        name = str(df_orig.iloc[5 + idx, 0]).strip()
+        name = normalizar_manager(str(df_orig.iloc[5 + idx, 0]).strip())
         raw_pts = df_orig.iloc[5 + idx, 8:25].tolist()
 
         played_pts = []
@@ -743,7 +752,8 @@ with tab5:
             matriz_norm = df_gasto_dest.copy()
             matriz_norm.index = [normalizar_manager(idx, display_by_key) for idx in matriz_norm.index]
             matriz_norm.columns = [normalizar_manager(col, display_by_key) for col in matriz_norm.columns]
-            matriz_norm = matriz_norm.groupby(level=0, axis=0).sum().groupby(level=0, axis=1).sum()
+            matriz_norm = matriz_norm.apply(pd.to_numeric, errors="coerce").fillna(0.0)
+            matriz_norm = matriz_norm.groupby(level=0).sum().T.groupby(level=0).sum().T
 
             todos_los_managers = [
                 normalizar_manager(m, display_by_key) for m in df_resumen_m["Manager"].tolist()
@@ -768,7 +778,6 @@ with tab5:
 with tab6:
     view_cap = df_cls[df_cls["Mánager"].isin(selected_managers)].copy()
 
-    # KPIs destacados de capitanía y regularidad
     best_cap = view_cap.sort_values("Puntos Capitán", ascending=False).iloc[0]
     best_bonus = view_cap.sort_values("Bonus Neto Cap.", ascending=False).iloc[0]
     best_aporte = view_cap.sort_values("% Aporte Cap.", ascending=False).iloc[0]
