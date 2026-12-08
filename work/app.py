@@ -707,48 +707,48 @@ with tab6:
         hide_index=True,
     )
 
-cap_c1, cap_c2 = st.columns(2)
-with cap_c1:
-    fig_cap_stack = px.bar(
-        view_cap.sort_values("Puntos Totales", ascending=False),
-        x="Mánager",
-        y=["Puntos Sin Cap.", "Bonus Neto Cap."],
-        barmode="stack",
-        text_auto=True,
-        title="Descomposición de Puntos: Base sin Capitán + Bonus Neto Capitán",
-        labels={"value": "Puntos", "variable": "Componente"},
-    )
-    fig_cap_stack.update_layout(height=400, xaxis_tickangle=-25)
-    st.plotly_chart(fig_cap_stack, use_container_width=True)
+    cap_c1, cap_c2 = st.columns(2)
+    with cap_c1:
+        fig_cap_stack = px.bar(
+            view_cap.sort_values("Puntos Totales", ascending=False),
+            x="Mánager",
+            y=["Puntos Sin Cap.", "Bonus Neto Cap."],
+            barmode="stack",
+            text_auto=True,
+            title="Descomposición de Puntos: Base sin Capitán + Bonus Neto Capitán",
+            labels={"value": "Puntos", "variable": "Componente"},
+        )
+        fig_cap_stack.update_layout(height=400, xaxis_tickangle=-25)
+        st.plotly_chart(fig_cap_stack, use_container_width=True)
 
-with cap_c2:
-    fig_mult = px.bar(
-        view_cap.sort_values("Mult. Promedio", ascending=False),
-        x="Mánager",
-        y=["Veces x3", "Veces x2", "Veces x1,5"],
-        barmode="stack",
-        text_auto=True,
-        title="Frecuencia de Multiplicadores Obtenidos (x3 / x2 / x1,5)",
-        labels={"value": "Jornadas", "variable": "Multiplicador"},
-        color_discrete_map={"Veces x3": "#0F766E", "Veces x2": "#3B82F6", "Veces x1,5": "#F59E0B"},
-    )
-    fig_mult.update_layout(height=400, xaxis_tickangle=-25)
-    st.plotly_chart(fig_mult, use_container_width=True)
+    with cap_c2:
+        fig_mult = px.bar(
+            view_cap.sort_values("Mult. Promedio", ascending=False),
+            x="Mánager",
+            y=["Veces x3", "Veces x2", "Veces x1,5"],
+            barmode="stack",
+            text_auto=True,
+            title="Frecuencia de Multiplicadores Obtenidos (x3 / x2 / x1,5)",
+            labels={"value": "Jornadas", "variable": "Multiplicador"},
+            color_discrete_map={"Veces x3": "#0F766E", "Veces x2": "#3B82F6", "Veces x1,5": "#F59E0B"},
+        )
+        fig_mult.update_layout(height=400, xaxis_tickangle=-25)
+        st.plotly_chart(fig_mult, use_container_width=True)
 
-cap_h1, cap_h2 = st.columns(2)
-with cap_h1:
-    sub_cap = df_cap_j.loc[selected_managers, selected_rounds]
-    fig_heat_cap = px.imshow(
-        sub_cap,
-        text_auto=True,
-        aspect="auto",
-        color_continuous_scale="Tealgrn",
-        title="Puntos Totales del Capitán por Jornada (Base × Multiplicador)",
-    )
-    fig_heat_cap.update_layout(height=360)
-    st.plotly_chart(fig_heat_cap, use_container_width=True)
+    cap_h1, cap_h2 = st.columns(2)
+    with cap_h1:
+        sub_cap = df_cap_j.loc[selected_managers, selected_rounds]
+        fig_heat_cap = px.imshow(
+            sub_cap,
+            text_auto=True,
+            aspect="auto",
+            color_continuous_scale="Tealgrn",
+            title="Puntos Totales del Capitán por Jornada (Base × Multiplicador)",
+        )
+        fig_heat_cap.update_layout(height=360)
+        st.plotly_chart(fig_heat_cap, use_container_width=True)
 
-with cap_h2:
+    with cap_h2:
         sub_mult = df_cap_mult_j.loc[selected_managers, selected_rounds]
         fig_heat_mult = px.imshow(
             sub_mult,
@@ -762,7 +762,6 @@ with cap_h2:
 
     st.divider()
     st.subheader("📐 Métricas Competitivas Avanzadas (Hoja Métricas y Proyección)")
-
     cols_metricas_extra = [
         "Posición",
         "Mánager",
