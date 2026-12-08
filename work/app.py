@@ -48,6 +48,34 @@ def find_file_in_repo(filename: str, fallback_keywords: list[str] | None = None)
 
     return None
 
+def obtener_principales_socios(manager: str, df_gasto: pd.DataFrame) -> tuple[str, str]:
+    """Devuelve (compra_mas_a, vende_mas_a) entre mánagers excluyendo Fantasy MARCA."""
+    if df_gasto.empty:
+        return "—", "—"
+
+    gasto_num = df_gasto.apply(pd.to_numeric, errors="coerce").fillna(0.0)
+    managers_cols = [c for c in gasto_num.columns if str(c).strip().lower() != "fantasy marca"]
+    managers_rows = [r for r in gasto_num.index if str(r).strip().lower() != "fantasy marca"]
+
+    # A quién compra más: fila del mánager mirando columnas de otros mánagers
+    compra_txt = "—"
+    if manager in gasto_num.index and managers_cols:
+        s_compras = gasto_num.loc[manager, managers_cols]
+        top_vendedor = s_compras.idxmax()
+        val_compra = float(s_compras.loc[top_vendedor])
+        if val_compra > 0:
+            compra_txt = f"{top_vendedor} ({formato_eur(val_compra)})"
+
+    # A quién vende más: columna del mánager mirando filas de otros mánagers
+    venta_txt = "—"
+    if manager in gasto_num.columns and managers_rows:
+        s_ventas = gasto_num.loc[managers_rows, manager]
+        top_comprador = s_ventas.idxmax()
+        val_venta = float(s_ventas.loc[top_comprador])
+        if val_venta > 0:
+            venta_txt = f"{top_comprador} ({formato_eur(val_venta)})"
+
+    return compra_txt, venta_txt
 
 def formato_eur(valor) -> str:
     if pd.isna(valor):
@@ -610,10 +638,18 @@ with tab5:
             if not res_filt.empty:
                 res_base = res_filt
 
+        principales_socios = res_base["Manager"].apply(
+            lambda m: obtener_principales_socios(str(m), df_gasto_dest)
+        )
+        res_base["Compra_Mas_A"] = [x[0] for x in principales_socios]
+        res_base["Vende_Mas_A"] = [x[1] for x in principales_socios]
+
         tabla_mercado = pd.DataFrame(
             {
                 "Mánager": res_base["Manager"],
                 "Tipo de Mánager": res_base["Propension_Compra"],
+                "Compra más a": res_base["Compra_Mas_A"],
+                "Vende más a": res_base["Vende_Mas_A"],
                 "Gasto Total": res_base["Gasto_Total_EUR"].apply(formato_eur),
                 "Ingresos Totales": res_base["Ingresos_Ventas_Total_EUR"].apply(formato_eur),
                 "Diferencia (Ingresos - Gasto)": res_base["Saldo_Traspasos_Neto_EUR"].apply(formato_eur),
