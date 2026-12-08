@@ -58,12 +58,8 @@ def formato_eur(valor) -> str:
 
 MANAGER_ALIASES = {
     "Bep Mascaró": "Bep",
-    "bep": "Bep",
     "Alejandretee.16z": "Alejandrete",
-    "alejandrete": "Alejandrete",
-    "david": "David",
     "Daavid0324": "David",
-    "Xdecano": "Xdecano89",
     "Xdecano89": "Xdecano",
     "jmsaenzrueda": "Jmsaenzrueda",
 }
