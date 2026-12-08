@@ -1,4 +1,5 @@
 from pathlib import Path
+import unicodedata
 import numpy as np
 import pandas as pd
 import plotly.express as px
@@ -48,39 +49,86 @@ def find_file_in_repo(filename: str, fallback_keywords: list[str] | None = None)
 
     return None
 
-def obtener_principales_socios(manager: str, df_gasto: pd.DataFrame) -> tuple[str, str]:
+
+def formato_eur(valor) -> str:
+    if pd.isna(valor):
+        return "0 €"
+    return f"{int(round(float(valor))):,}".replace(",", ".") + " €"
+
+
+MANAGER_ALIASES = {
+    "Bep Mascaró": "Bep",
+    "bep": "Bep",
+    "Alejandretee.16z": "Alejandrete",
+    "alejandrete": "Alejandrete",
+    "david": "David",
+    "Daavid0324": "David",
+    "Xdecano": "Xdecano89",
+    "Xdecano89": "Xdecano",
+    "jmsaenzrueda": "Jmsaenzrueda",
+}
+
+
+def _norm_manager_key(valor) -> str:
+    if pd.isna(valor):
+        return ""
+    sin_acentos = "".join(
+        ch for ch in unicodedata.normalize("NFKD", str(valor))
+        if not unicodedata.combining(ch)
+    )
+    return " ".join(sin_acentos.strip().lower().split())
+
+
+def normalizar_manager(valor, display_by_key: dict[str, str] | None = None) -> str:
+    raw = "" if pd.isna(valor) else str(valor).strip()
+    if not raw:
+        return ""
+    clave = _norm_manager_key(raw)
+    if clave == "fantasy marca":
+        return "Fantasy MARCA"
+    canon = MANAGER_ALIASES.get(clave, raw)
+    canon_key = _norm_manager_key(canon)
+    if display_by_key and canon_key in display_by_key:
+        return display_by_key[canon_key]
+    return canon
+
+
+def obtener_principales_socios(
+    manager: str,
+    df_gasto: pd.DataFrame,
+    display_by_key: dict[str, str] | None = None,
+) -> tuple[str, str]:
     """Devuelve (compra_mas_a, vende_mas_a) entre mánagers excluyendo Fantasy MARCA."""
     if df_gasto.empty:
         return "—", "—"
 
-    gasto_num = df_gasto.apply(pd.to_numeric, errors="coerce").fillna(0.0)
-    managers_cols = [c for c in gasto_num.columns if str(c).strip().lower() != "fantasy marca"]
-    managers_rows = [r for r in gasto_num.index if str(r).strip().lower() != "fantasy marca"]
+    gasto_norm = df_gasto.copy()
+    gasto_norm.index = [normalizar_manager(idx, display_by_key) for idx in gasto_norm.index]
+    gasto_norm.columns = [normalizar_manager(col, display_by_key) for col in gasto_norm.columns]
+    gasto_norm = gasto_norm.groupby(level=0, axis=0).sum().groupby(level=0, axis=1).sum()
+    gasto_num = gasto_norm.apply(pd.to_numeric, errors="coerce").fillna(0.0)
 
-    # A quién compra más: fila del mánager mirando columnas de otros mánagers
+    mgr_canon = normalizar_manager(manager, display_by_key)
+    managers_cols = [c for c in gasto_num.columns if _norm_manager_key(c) != "fantasy marca"]
+    managers_rows = [r for r in gasto_num.index if _norm_manager_key(r) != "fantasy marca"]
+
     compra_txt = "—"
-    if manager in gasto_num.index and managers_cols:
-        s_compras = gasto_num.loc[manager, managers_cols]
+    if mgr_canon in gasto_num.index and managers_cols:
+        s_compras = gasto_num.loc[mgr_canon, managers_cols]
         top_vendedor = s_compras.idxmax()
         val_compra = float(s_compras.loc[top_vendedor])
         if val_compra > 0:
             compra_txt = f"{top_vendedor} ({formato_eur(val_compra)})"
 
-    # A quién vende más: columna del mánager mirando filas de otros mánagers
     venta_txt = "—"
-    if manager in gasto_num.columns and managers_rows:
-        s_ventas = gasto_num.loc[managers_rows, manager]
+    if mgr_canon in gasto_num.columns and managers_rows:
+        s_ventas = gasto_num.loc[managers_rows, mgr_canon]
         top_comprador = s_ventas.idxmax()
         val_venta = float(s_ventas.loc[top_comprador])
         if val_venta > 0:
             venta_txt = f"{top_comprador} ({formato_eur(val_venta)})"
 
     return compra_txt, venta_txt
-
-def formato_eur(valor) -> str:
-    if pd.isna(valor):
-        return "0 €"
-    return f"{int(round(float(valor))):,}".replace(",", ".") + " €"
 
 
 @st.cache_data(ttl=60)
@@ -330,7 +378,7 @@ def generar_perfil_y_curiosidad(
             curiosidades.append(f"Su techo en una jornada fue en **{j_max}** ({v_max} pts) y su suelo en **{j_min}** ({v_min} pts).")
 
     if not df_resumen_m.empty and "Manager" in df_resumen_m.columns:
-        fm = df_resumen_m[df_resumen_m["Manager"] == nombre]
+        fm = df_resumen_m[df_resumen_m["Manager"].apply(normalizar_manager) == normalizar_manager(nombre)]
         if not fm.empty:
             rm = fm.iloc[0]
             claus_pag = int(rm.get("Clausulazos_Pagados_Num", 0))
@@ -344,7 +392,7 @@ def generar_perfil_y_curiosidad(
                 curiosidades.append(f"Es el rey de la caja: mantiene un superávit neto en traspasos de {formato_eur(saldo)}.")
 
     if not df_movs_m.empty and "comprador" in df_movs_m.columns and "importe" in df_movs_m.columns:
-        compras_m = df_movs_m[df_movs_m["comprador"] == nombre]
+        compras_m = df_movs_m[df_movs_m["comprador"].apply(normalizar_manager) == normalizar_manager(nombre)]
         if not compras_m.empty:
             fichaje_caro = compras_m.sort_values("importe", ascending=False).iloc[0]
             curiosidades.append(
@@ -632,21 +680,29 @@ with tab5:
     else:
         st.subheader("💶 Balance Económico y Perfil de Mánager")
 
+        display_by_key = {_norm_manager_key(m): str(m).strip() for m in df_cls["Mánager"].tolist()}
+        selected_keys = {_norm_manager_key(m) for m in selected_managers}
+
         res_base = df_resumen_m.copy()
         if "Manager" in res_base.columns:
-            res_filt = res_base[res_base["Manager"].isin(selected_managers)].copy()
+            res_base["Manager_Norm"] = res_base["Manager"].apply(
+                lambda m: normalizar_manager(m, display_by_key)
+            )
+            res_filt = res_base[
+                res_base["Manager_Norm"].apply(lambda m: _norm_manager_key(m) in selected_keys)
+            ].copy()
             if not res_filt.empty:
                 res_base = res_filt
 
-        principales_socios = res_base["Manager"].apply(
-            lambda m: obtener_principales_socios(str(m), df_gasto_dest)
+        principales_socios = res_base["Manager_Norm"].apply(
+            lambda m: obtener_principales_socios(str(m), df_gasto_dest, display_by_key)
         )
         res_base["Compra_Mas_A"] = [x[0] for x in principales_socios]
         res_base["Vende_Mas_A"] = [x[1] for x in principales_socios]
 
         tabla_mercado = pd.DataFrame(
             {
-                "Mánager": res_base["Manager"],
+                "Mánager": res_base["Manager_Norm"],
                 "Tipo de Mánager": res_base["Propension_Compra"],
                 "Compra más a": res_base["Compra_Mas_A"],
                 "Vende más a": res_base["Vende_Mas_A"],
@@ -663,11 +719,11 @@ with tab5:
         with c_m1:
             fig_gasto_ingreso = px.bar(
                 res_base,
-                x="Manager",
+                x="Manager_Norm",
                 y=["Gasto_Total_EUR", "Ingresos_Ventas_Total_EUR"],
                 barmode="group",
                 title="Gasto Total vs. Ingresos Totales por Mánager",
-                labels={"value": "Euros (€)", "variable": "Concepto", "Manager": "Mánager"},
+                labels={"value": "Euros (€)", "variable": "Concepto", "Manager_Norm": "Mánager"},
             )
             fig_gasto_ingreso.update_layout(height=380, xaxis_tickangle=-25)
             st.plotly_chart(fig_gasto_ingreso, use_container_width=True)
@@ -675,11 +731,11 @@ with tab5:
         with c_m2:
             fig_liga_mgr = px.bar(
                 res_base,
-                x="Manager",
+                x="Manager_Norm",
                 y=["Gasto_Liga_EUR", "Gasto_Managers_EUR"],
                 barmode="stack",
                 title="Distribución del Gasto: Liga vs. Mánagers",
-                labels={"value": "Euros (€)", "variable": "Destino", "Manager": "Mánager"},
+                labels={"value": "Euros (€)", "variable": "Destino", "Manager_Norm": "Mánager"},
             )
             fig_liga_mgr.update_layout(height=380, xaxis_tickangle=-25)
             st.plotly_chart(fig_liga_mgr, use_container_width=True)
@@ -688,9 +744,16 @@ with tab5:
         st.subheader("🗺️ Matriz de Inversión entre Todos los Mánagers")
 
         if not df_gasto_dest.empty:
-            todos_los_managers = df_resumen_m["Manager"].tolist()
-            cols_managers = [m for m in todos_los_managers if m in df_gasto_dest.columns]
-            matriz_completa = df_gasto_dest.reindex(index=todos_los_managers, columns=cols_managers, fill_value=0)
+            matriz_norm = df_gasto_dest.copy()
+            matriz_norm.index = [normalizar_manager(idx, display_by_key) for idx in matriz_norm.index]
+            matriz_norm.columns = [normalizar_manager(col, display_by_key) for col in matriz_norm.columns]
+            matriz_norm = matriz_norm.groupby(level=0, axis=0).sum().groupby(level=0, axis=1).sum()
+
+            todos_los_managers = [
+                normalizar_manager(m, display_by_key) for m in df_resumen_m["Manager"].tolist()
+            ]
+            cols_managers = [m for m in todos_los_managers if m in matriz_norm.columns]
+            matriz_completa = matriz_norm.reindex(index=todos_los_managers, columns=cols_managers, fill_value=0)
 
             fig_matriz = px.imshow(
                 matriz_completa / 1_000_000,
